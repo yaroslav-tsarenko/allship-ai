@@ -1,4 +1,5 @@
 import "server-only";
+import { adminSecured } from "@/lib/admin-policy";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -140,7 +141,7 @@ export const auth = betterAuth({
       }
       if (ctx.request && ctx.path.startsWith("/admin/")) {
         const current = await getSessionFromCtx(ctx);
-        if (!current?.user.twoFactorEnabled) throw new APIError("FORBIDDEN", { message: "Turn on two-step verification first." });
+        if (!current || !adminSecured(current.user.twoFactorEnabled)) throw new APIError("FORBIDDEN", { message: "Turn on two-step verification first." });
       }
       if (ctx.path === "/update-user" && ctx.body && typeof ctx.body === "object" && "accountType" in ctx.body) {
         throw new APIError("BAD_REQUEST", { message: "The account type can't be changed." });

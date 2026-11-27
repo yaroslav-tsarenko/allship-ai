@@ -1,4 +1,5 @@
 import "server-only";
+import { adminSecured } from "@/lib/admin-policy";
 import { randomUUID } from "node:crypto";
 import { and, count, countDistinct, desc, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { after } from "next/server";
@@ -408,6 +409,6 @@ export function chatActorFromViewer(viewer: { user: { id: string; name: string; 
     name: viewer.user.name,
     orgId: viewer.org?.orgId ?? null,
     orgRole: role === "owner" || role === "dispatcher" || role === "driver" ? role : null,
-    isAdmin: viewer.isAdmin && Boolean(viewer.user.twoFactorEnabled),
+    isAdmin: viewer.isAdmin && adminSecured(viewer.user.twoFactorEnabled),
   };
 }

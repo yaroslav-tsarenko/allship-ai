@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { ActionError } from "@/server/actions/safe-action";
 import type { Actor } from "@/server/actor";
 import { db } from "@/server/db/client";
@@ -41,11 +41,28 @@ async function attachMedia(loadId: string, keys: string[], kind: "pickup_photo" 
 
 export async function listOrgDrivers(orgId: string) {
   return db
-    .select({ userId: member.userId, role: member.role, name: user.name, email: user.email, phone: user.phone, image: user.image })
+    .select({
+      userId: member.userId,
+      role: member.role,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      image: user.image,
+      activeTrips: sql<number>`(select count(*)::int from ${load} l where l.driver_id = ${member.userId} and l.status in ('assigned', 'en_route_to_pickup', 'in_transit'))`,
+    })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .where(eq(member.organizationId, orgId))
     .orderBy(member.role, user.name);
+}
+
+const stopLine = (s: typeof load.$inferSelect["pickup"]) => [s.address, [s.city, s.state].filter(Boolean).join(", "), s.postalCode].filter(Boolean).join(", ");
+const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const when = (s: typeof load.$inferSelect["pickup"]) => (s.windowStart ? dayFmt.format(new Date(`${String(s.windowStart).slice(0, 10)}T12:00:00Z`)) : "date to confirm");
+
+function assignmentBody(row: typeof load.$inferSelect) {
+  const miles = row.distanceMiles ? ` · about ${Math.round(Number(row.distanceMiles)).toLocaleString("en-US")} miles` : "";
+  return `You're driving "${row.title}"${miles}. Pickup: ${stopLine(row.pickup)} (${when(row.pickup)}). Delivery: ${stopLine(row.dropoff)} (${when(row.dropoff)}). Open the trip for the contact, access notes and the route map, and tap "Start trip" when you head out.`;
 }
 
 export async function assignDriver(actor: Actor, loadId: string, driverId: string) {
@@ -71,7 +88,7 @@ export async function assignDriver(actor: Actor, loadId: string, driverId: strin
     notifyUsers([driverId], {
       type: "trip_assigned",
       title: `New trip: ${row.publicId}`,
-      body: `${row.pickup.city ?? ""}, ${row.pickup.state ?? ""} → ${row.dropoff.city ?? ""}, ${row.dropoff.state ?? ""}. Open the trip for addresses and pickup window.`,
+      body: assignmentBody(row),
       href: `/app/trips/${row.publicId}`,
       email: { subject: `You're assigned to ${row.publicId}`, actionLabel: "Open trip" },
     }),

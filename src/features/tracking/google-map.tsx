@@ -11,6 +11,7 @@ type Props = {
   points: TrackPoint[];
   heading: number | null;
   phase: "to_pickup" | "to_dropoff" | "done";
+  route?: Array<[number, number]> | null;
 };
 
 export function subscribeTheme(onChange: () => void) {
@@ -71,38 +72,48 @@ export function mapStyles(c: Palette): google.maps.MapTypeStyle[] {
   ];
 }
 
-function FitBounds({ pickup, dropoff, points }: Pick<Props, "pickup" | "dropoff" | "points">) {
+function FitBounds({ pickup, dropoff, points, route }: Pick<Props, "pickup" | "dropoff" | "points" | "route">) {
   const map = useMap();
-  const latest = useRef({ pickup, dropoff, points });
+  const latest = useRef({ pickup, dropoff, points, route });
   useEffect(() => {
-    latest.current = { pickup, dropoff, points };
+    latest.current = { pickup, dropoff, points, route };
   });
-  const key = `${pickup?.lat},${pickup?.lng},${dropoff?.lat},${dropoff?.lng},${points.length > 0}`;
+  const key = `${pickup?.lat},${pickup?.lng},${dropoff?.lat},${dropoff?.lng},${points.length > 0},${route?.length ?? 0}`;
   useEffect(() => {
     if (!map) return;
     const current = latest.current;
     const bounds = new google.maps.LatLngBounds();
     for (const p of [current.pickup, current.dropoff, ...current.points]) if (p) bounds.extend({ lat: p.lat, lng: p.lng });
+    for (const [lat, lng] of current.route ?? []) bounds.extend({ lat, lng });
     if (bounds.isEmpty()) return;
     map.fitBounds(bounds, 48);
   }, [map, key]);
   return null;
 }
 
-function Overlays({ pickup, dropoff, points, heading, phase, palette }: Omit<Props, "apiKey"> & { palette: Palette }) {
+function Overlays({ pickup, dropoff, points, heading, phase, palette, route }: Omit<Props, "apiKey"> & { palette: Palette }) {
   const path = useMemo(() => points.map((p) => ({ lat: p.lat, lng: p.lng })), [points]);
+  const road = useMemo(() => (route ?? []).map(([lat, lng]) => ({ lat, lng })), [route]);
   const current = points.at(-1);
   const circle = google.maps.SymbolPath.CIRCLE;
   const origin = new google.maps.Point(0, 0);
   return (
     <>
-      {pickup && dropoff && (
-        <Polyline
-          path={[pickup, dropoff]}
-          geodesic
-          strokeOpacity={0}
-          icons={[{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, strokeColor: palette.outline, scale: 2 }, offset: "0", repeat: "12px" }]}
-        />
+      {road.length > 1 ? (
+        <>
+          <Polyline path={road} strokeColor={palette.surface} strokeOpacity={0.9} strokeWeight={9} />
+          <Polyline path={road} strokeColor={palette.outline} strokeOpacity={0.85} strokeWeight={5} />
+        </>
+      ) : (
+        pickup &&
+        dropoff && (
+          <Polyline
+            path={[pickup, dropoff]}
+            geodesic
+            strokeOpacity={0}
+            icons={[{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, strokeColor: palette.outline, scale: 2 }, offset: "0", repeat: "12px" }]}
+          />
+        )
       )}
       {path.length > 1 && <Polyline path={path} strokeColor={palette.primary} strokeOpacity={1} strokeWeight={5} />}
       {pickup && <Marker position={pickup} title={`Pickup: ${pickup.label}`} icon={{ path: circle, scale: 8, fillColor: palette.surface, fillOpacity: 1, strokeColor: palette.primary, strokeWeight: 4 }} />}
@@ -133,7 +144,7 @@ function Overlays({ pickup, dropoff, points, heading, phase, palette }: Omit<Pro
   );
 }
 
-export default function GoogleTrackingMap({ apiKey, pickup, dropoff, points, heading, phase }: Props) {
+export default function GoogleTrackingMap({ apiKey, pickup, dropoff, points, heading, phase, route }: Props) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light" as const);
   const palette = useMemo(() => (theme ? readPalette() : null), [theme]);
   const styles = useMemo(() => (palette ? mapStyles(palette) : undefined), [palette]);
@@ -155,8 +166,8 @@ export default function GoogleTrackingMap({ apiKey, pickup, dropoff, points, hea
         gestureHandling="cooperative"
         clickableIcons={false}
       >
-        <FitBounds pickup={pickup} dropoff={dropoff} points={points} />
-        <Overlays pickup={pickup} dropoff={dropoff} points={points} heading={heading} phase={phase} palette={palette} />
+        <FitBounds pickup={pickup} dropoff={dropoff} points={points} route={route} />
+        <Overlays pickup={pickup} dropoff={dropoff} points={points} heading={heading} phase={phase} palette={palette} route={route} />
       </Map>
     </APIProvider>
   );

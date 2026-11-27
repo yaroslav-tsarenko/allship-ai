@@ -23,6 +23,7 @@ export const env = createEnv({
     EMAIL_FROM: z.string().default("AllShip AI <no-reply@allship.ai>"),
     TURNSTILE_SECRET_KEY: optional,
     STRIPE_SECRET_KEY: optional,
+    ADMIN_REQUIRE_2FA: z.enum(["true", "false"]).default("true"),
     SQUARE_APPLICATION_ID: optional,
     SQUARE_APPLICATION_SECRET: optional,
     SQUARE_ENVIRONMENT: z.enum(["production", "sandbox"]).default("production"),

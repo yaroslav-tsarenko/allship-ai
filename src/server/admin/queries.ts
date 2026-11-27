@@ -27,27 +27,28 @@ const ownerEmail = sql<string | null>`(select u.email from member m join "user" 
 export async function getOverviewStats() {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
-  const [[users], [carriers], [pending], [loads], [openLoads], [bidsToday], [escrow], [newLeads], [openDisputes]] = await Promise.all([
-    db.select({ n: count() }).from(user),
-    db.select({ n: count() }).from(carrierProfile),
-    db.select({ n: count() }).from(carrierProfile).where(inArray(carrierProfile.fmcsaStatus, ["pending", "manual_review"])),
-    db.select({ n: count() }).from(load),
-    db.select({ n: count() }).from(load).where(eq(load.status, "open")),
-    db.select({ n: count() }).from(bid).where(gte(bid.createdAt, startOfDay)),
-    db.select({ cents: sql<number>`coalesce(sum(${ledgerEntry.amountCents}), 0)::int` }).from(ledgerEntry).where(eq(ledgerEntry.account, "escrow")),
-    db.select({ n: count() }).from(lead).where(eq(lead.status, "new")),
-    db.select({ n: count() }).from(dispute).where(eq(dispute.status, "open")),
-  ]);
+  const [row] = await db.execute<Record<"users" | "carriers" | "pending" | "loads" | "open_loads" | "bids_today" | "escrow" | "new_leads" | "open_disputes", number>>(sql`
+    select
+      (select count(*)::int from ${user}) as users,
+      (select count(*)::int from ${carrierProfile}) as carriers,
+      (select count(*)::int from ${carrierProfile} where ${carrierProfile.fmcsaStatus} in ('pending', 'manual_review')) as pending,
+      (select count(*)::int from ${load}) as loads,
+      (select count(*)::int from ${load} where ${load.status} = 'open') as open_loads,
+      (select count(*)::int from ${bid} where ${bid.createdAt} >= ${startOfDay}) as bids_today,
+      (select coalesce(sum(${ledgerEntry.amountCents}), 0)::int from ${ledgerEntry} where ${ledgerEntry.account} = 'escrow') as escrow,
+      (select count(*)::int from ${lead} where ${lead.status} = 'new') as new_leads,
+      (select count(*)::int from ${dispute} where ${dispute.status} = 'open') as open_disputes
+  `);
   return {
-    users: users?.n ?? 0,
-    carriers: carriers?.n ?? 0,
-    pendingVerification: pending?.n ?? 0,
-    loads: loads?.n ?? 0,
-    openLoads: openLoads?.n ?? 0,
-    bidsToday: bidsToday?.n ?? 0,
-    escrowCents: escrow?.cents ?? 0,
-    newLeads: newLeads?.n ?? 0,
-    openDisputes: openDisputes?.n ?? 0,
+    users: Number(row?.users ?? 0),
+    carriers: Number(row?.carriers ?? 0),
+    pendingVerification: Number(row?.pending ?? 0),
+    loads: Number(row?.loads ?? 0),
+    openLoads: Number(row?.open_loads ?? 0),
+    bidsToday: Number(row?.bids_today ?? 0),
+    escrowCents: Number(row?.escrow ?? 0),
+    newLeads: Number(row?.new_leads ?? 0),
+    openDisputes: Number(row?.open_disputes ?? 0),
   };
 }
 

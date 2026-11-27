@@ -5,48 +5,78 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { SelectField } from "@/components/ui/select-field";
+import { cn } from "@/lib/cn";
 import { assignDriverAction } from "@/server/actions/trips";
 
-type Person = { userId: string; name: string; role: string };
+type Person = { userId: string; name: string; role: string; phone?: string | null; activeTrips?: number };
 
-const roleSuffix: Record<string, string> = { owner: " (owner)", dispatcher: " (dispatcher)", driver: "" };
+const roleLabel: Record<string, string> = { owner: "Owner", dispatcher: "Dispatcher", driver: "Driver" };
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("") || "?";
 
 export function AssignDriver({ loadId, people, currentDriverId, selfId }: { loadId: string; people: Person[]; currentDriverId: string | null; selfId: string }) {
   const router = useRouter();
-  const [value, setValue] = useState(currentDriverId ?? "");
-  const [error, setError] = useState<string | undefined>();
-  const { executeAsync, isPending } = useAction(assignDriverAction);
-  const sorted = [...people].sort((a, b) => Number(a.role !== "driver") - Number(b.role !== "driver") || a.name.localeCompare(b.name));
-  const options = sorted.map((p) => ({ value: p.userId, label: `${p.name}${p.userId === selfId ? " (you)" : (roleSuffix[p.role] ?? "")}` }));
-  const changed = value !== "" && value !== currentDriverId;
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { executeAsync } = useAction(assignDriverAction);
+  const sorted = [...people].sort(
+    (a, b) => Number(b.userId === currentDriverId) - Number(a.userId === currentDriverId) || Number(a.role !== "driver") - Number(b.role !== "driver") || (a.activeTrips ?? 0) - (b.activeTrips ?? 0) || a.name.localeCompare(b.name),
+  );
+
+  const assign = async (person: Person) => {
+    setError(null);
+    setPending(person.userId);
+    const result = await executeAsync({ loadId, driverId: person.userId });
+    setPending(null);
+    if (result?.serverError) return setError(result.serverError);
+    toast(currentDriverId ? `Reassigned to ${person.name}. We emailed them the trip.` : `${person.name} is assigned. We emailed them the trip.`);
+    router.refresh();
+  };
 
   return (
-    <form
-      className="flex flex-col gap-3 medium:flex-row medium:items-start"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!value) return setError("Pick who's driving this load");
-        setError(undefined);
-        const result = await executeAsync({ loadId, driverId: value });
-        if (result?.serverError) return setError(result.serverError);
-        const name = people.find((p) => p.userId === value)?.name ?? "Driver";
-        toast(currentDriverId ? `Reassigned to ${name}` : `${name} is assigned. We've let them know.`);
-        router.refresh();
-      }}
-    >
-      <SelectField
-        label={currentDriverId ? "Driver" : "Choose a driver"}
-        placeholder="Select a person"
-        options={options}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        error={error}
-        className="min-w-0 flex-1"
-      />
-      <Button type="submit" size="lg" variant={currentDriverId ? "tonal" : "filled"} loading={isPending} disabled={!changed}>
-        {currentDriverId ? "Reassign" : "Assign"}
-      </Button>
-    </form>
+    <div className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2" aria-label="Your team">
+        {sorted.map((p) => {
+          const current = p.userId === currentDriverId;
+          const busy = (p.activeTrips ?? 0) > (current ? 1 : 0);
+          return (
+            <li key={p.userId} className={cn("flex items-center gap-3 rounded-lg border px-3 py-3", current ? "border-primary bg-primary-container/30" : "border-outline-variant")}>
+              <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary-container text-label-lg font-medium text-on-secondary-container">
+                {initials(p.name)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body-lg text-on-surface">
+                  {p.name}
+                  {p.userId === selfId ? " (you)" : ""}
+                </span>
+                <span className="block truncate text-body-sm text-on-surface-variant">
+                  {roleLabel[p.role] ?? p.role}
+                  {p.phone ? ` · ${p.phone}` : ""}
+                  {" · "}
+                  <span className={busy ? "text-tertiary" : "text-success"}>{busy ? `On ${p.activeTrips} trip${p.activeTrips === 1 ? "" : "s"}` : "Available"}</span>
+                </span>
+              </span>
+              {current ? (
+                <span className="shrink-0 rounded-full bg-primary px-3 py-1.5 text-label-md font-medium text-on-primary">Assigned</span>
+              ) : (
+                <Button size="sm" variant={currentDriverId ? "tonal" : "filled"} loading={pending === p.userId} disabled={pending !== null} onClick={() => assign(p)} className="shrink-0">
+                  {currentDriverId ? "Switch" : "Assign"}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error && (
+        <p role="alert" className="text-body-md text-error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

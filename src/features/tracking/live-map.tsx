@@ -6,7 +6,7 @@ import { publicEnv as env } from "@/lib/public-env";
 import { cn } from "@/lib/cn";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { topics } from "@/server/realtime/topics";
-import { trackingPointsAction } from "./actions";
+import { routePathAction, trackingPointsAction } from "./actions";
 import { haversineMiles, headingOf, relativeTime, resolveStop, tripProgress, type StopInput, type TrackPoint } from "./geo";
 import { RouteSchematic } from "./route-schematic";
 
@@ -55,6 +55,16 @@ function useNow(intervalMs: number) {
 }
 
 export function LiveMap({ loadId, status, pickup, dropoff, initialPoints, driverName, className }: LiveMapProps) {
+  const [route, setRoute] = useState<Array<[number, number]> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    routePathAction({ loadId }).then((res) => {
+      if (alive && res?.data?.path) setRoute(res.data.path);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [loadId]);
   const [seed, setSeed] = useState(initialPoints);
   const [points, setPoints] = useState(initialPoints);
   if (seed !== initialPoints) {
@@ -142,7 +152,7 @@ export function LiveMap({ loadId, status, pickup, dropoff, initialPoints, driver
       </div>
       <div className="relative h-[240px] border-y border-outline-variant medium:h-[300px]">
         {key ? (
-          <GoogleTrackingMap apiKey={key} pickup={resolvedPickup} dropoff={resolvedDropoff} points={points} heading={heading} phase={phase} />
+          <GoogleTrackingMap apiKey={key} pickup={resolvedPickup} dropoff={resolvedDropoff} points={points} heading={heading} phase={phase} route={route} />
         ) : (
           <RouteSchematic pickup={resolvedPickup} dropoff={resolvedDropoff} points={points} heading={heading} live={live && !stale} phase={phase} />
         )}

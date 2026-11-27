@@ -1,4 +1,5 @@
 import "server-only";
+import { adminSecured } from "@/lib/admin-policy";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { carrierProfile, member, user } from "@/server/db/schema";
@@ -43,7 +44,7 @@ export async function getActor(userId: string): Promise<Actor> {
     name: row.name,
     email: row.email,
     accountType: row.accountType,
-    isAdmin: row.role === "admin" && Boolean(row.twoFactorEnabled),
+    isAdmin: row.role === "admin" && adminSecured(row.twoFactorEnabled),
     orgId: row.orgId,
     orgRole: (row.orgRole as Actor["orgRole"]) ?? null,
     carrierVerified: row.fmcsa === "verified",
