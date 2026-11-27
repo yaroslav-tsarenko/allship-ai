@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
+import { CreateCarrierDialog } from "@/features/admin/create-carrier-dialog";
 import { DataTable, EmptyRow, Mono, RowLink, Td, Th, Toolbar, Tr } from "@/features/admin/data-table";
 import { FilterChips } from "@/features/admin/filter-chips";
 import { formatDate, hrefWith, humanize, oneOf, pageParam, param, type SearchParams } from "@/features/admin/format";
@@ -37,7 +38,7 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <PageHeader title="Carriers" description="Check USDOT and MC authority before carriers can bid." />
+      <PageHeader title="Carriers" description="Check USDOT and MC authority before carriers can bid." actions={<CreateCarrierDialog />} />
       <DataTable
         label="Carrier companies"
         minWidth={980}
@@ -77,7 +78,10 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
               <Td>{c.mc ? <span className="font-mono">{c.mc}</span> : <Mono>—</Mono>}</Td>
               <Td className="max-w-[240px] truncate text-on-surface-variant">{c.ownerEmail ?? "—"}</Td>
               <Td>
-                <StatusChip label={humanize(c.status)} tone={toneFor(c.status)} />
+                <span className="flex flex-wrap gap-1">
+                  <StatusChip label={humanize(c.status)} tone={toneFor(c.status)} />
+                  {c.hidden && <StatusChip label="Hidden" tone="neutral" />}
+                </span>
               </Td>
               <Td>{payoutLabel(c)}</Td>
               <Td className="whitespace-nowrap text-on-surface-variant">{formatDate(c.createdAt)}</Td>

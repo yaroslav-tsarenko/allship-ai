@@ -100,6 +100,7 @@ export async function listCarriers({ filter, q, page }: { filter: CarrierFilter;
         ownerEmail,
         stripeAccountId: carrierProfile.stripeAccountId,
         payoutsEnabled: carrierProfile.payoutsEnabled,
+        hidden: carrierProfile.hidden,
         createdAt: carrierProfile.createdAt,
       })
       .from(carrierProfile)
