@@ -22,7 +22,7 @@ const load = (patch: Partial<LoadSnapshot> = {}): LoadSnapshot => ({
 
 const carrier = (patch: Partial<CarrierSnapshot> = {}): CarrierSnapshot => ({ companyName: "Lone Star Movers", fmcsaStatus: "pending", payoutsEnabled: false, hasRates: false, bidCount: 0, ...patch });
 
-const state = (patch: Partial<NurtureState> = {}): NurtureState => ({ now, firstName: "Dana", userVerified: false, load: null, submittedSince: false, carrier: null, context: {}, ...patch });
+const state = (patch: Partial<NurtureState> = {}): NurtureState => ({ now, firstName: "Dana", userVerified: false, load: null, submittedSince: false, bookedSince: false, carrier: null, context: {}, ...patch });
 
 describe("verify_publish", () => {
   it("sends while the load is a draft and the user is unverified", () => {
@@ -112,5 +112,19 @@ describe("copy", () => {
       expect(c.actionLabel.length).toBeGreaterThan(2);
       expect(JSON.stringify(c)).not.toMatch(/seamless|effortless|cutting-edge|revolutionary|act now|!!/i);
     }
+  });
+});
+
+describe("moving_quote", () => {
+  const ctx = { route: "New York, NY 10001 → Miami, FL 33101", from: "New York, NY 10001", to: "Miami, FL 33101", movers: 5, fromCents: 430980, date: "2026-12-12" };
+  it("sends the saved prices with the lowest price", () => {
+    const d = decide("moving_quote", 0, state({ context: ctx }), tz);
+    expect(d).toMatchObject({ kind: "send", path: "moving", message: { template: "moving_quote", movers: 5, fromPrice: "$4,309.80" } });
+  });
+  it("stops once the shopper books", () => {
+    expect(decide("moving_quote", 1, state({ context: ctx, bookedSince: true }), tz)).toMatchObject({ kind: "stop", reason: "booked" });
+  });
+  it("stops without a route", () => {
+    expect(decide("moving_quote", 0, state(), tz)).toMatchObject({ kind: "stop", reason: "no_route" });
   });
 });

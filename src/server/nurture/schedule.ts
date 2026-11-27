@@ -1,4 +1,4 @@
-export const sequenceIds = ["verify_publish", "abandoned_form", "load_followup", "post_delivery", "carrier_activation"] as const;
+export const sequenceIds = ["verify_publish", "abandoned_form", "load_followup", "post_delivery", "carrier_activation", "moving_quote"] as const;
 export type SequenceId = (typeof sequenceIds)[number];
 export type EmailCategory = "transactional" | "lifecycle" | "marketing";
 
@@ -46,6 +46,14 @@ export const sequences: Record<SequenceId, SequenceDef> = {
     category: "lifecycle",
     steps: [1 * DAY, 14 * DAY],
     conversions: ["reviewed"],
+    preferenceType: "product_news",
+  },
+  moving_quote: {
+    label: "Moving prices follow-up",
+    description: "Reminders to reserve a mover after seeing prices on /moving without booking",
+    category: "lifecycle",
+    steps: [2 * HOUR, 24 * HOUR, 3 * DAY],
+    conversions: ["booked"],
     preferenceType: "product_news",
   },
   carrier_activation: {

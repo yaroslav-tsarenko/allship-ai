@@ -88,6 +88,14 @@ async function actionUrl(row: Enrollment, decision: Extract<Decision, { kind: "s
       return absoluteUrl(`/app/loads/${publicId}#review`);
     case "quote":
       return withCampaign("/quote", sequence);
+    case "moving": {
+      const from = typeof ctx.from === "string" ? ctx.from : "";
+      const to = typeof ctx.to === "string" ? ctx.to : "";
+      const url = new URL(withCampaign("/moving", sequence));
+      if (from) url.searchParams.set("from", from);
+      if (to) url.searchParams.set("to", to);
+      return url.toString();
+    }
     case "payouts":
       return absoluteUrl("/app/payouts");
     case "pricing":
@@ -108,6 +116,7 @@ function footerFor(row: Enrollment, publicId: string | null): NurtureFooter {
     load_followup: [`You're getting this because you posted ${load} on AllShip AI.`, "Unsubscribe from load tips"],
     post_delivery: [`You're getting this because you shipped ${load} with AllShip AI.`, "Unsubscribe"],
     carrier_activation: ["You're getting this because you signed up as a carrier on AllShip AI.", "Unsubscribe"],
+    moving_quote: ["You're getting this because you compared moving prices on allship.ai.", "Stop these reminders"],
   };
   const [reason, label] = reasons[sequence];
   return { reason, unsubscribeLabel: label, unsubscribeUrl: unsubscribePageUrl(row.email, sequence), settingsUrl: row.userId ? absoluteUrl("/app/settings/notifications") : undefined };

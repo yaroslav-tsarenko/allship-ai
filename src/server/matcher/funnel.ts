@@ -127,7 +127,7 @@ export function noteUnlockLead(person: { id: string; name: string; email: string
   after(async () => {
     try {
       const { gclid, gbraid, wbraid, ...utm } = attribution;
-      await db.insert(lead).values({
+      const [unlockLead] = await db.insert(lead).values({
         type: "quote",
         status: "new",
         email: person.email,
@@ -137,8 +137,10 @@ export function noteUnlockLead(person: { id: string; name: string; email: string
         gclid: gclid ?? gbraid ?? wbraid ?? null,
         utm: Object.fromEntries(Object.entries(utm).filter((e): e is [string, string] => typeof e[1] === "string")),
         payload: { form: "moving_unlock", path: "/moving", ...summary, marketingOptIn },
-      });
+      }).returning({ id: lead.id });
       await attachUser(person.email, person.id);
+      const [from = "", to = ""] = summary.route.split(" → ");
+      await enroll("moving_quote", { email: person.email, userId: person.id, leadId: unlockLead?.id ?? null, context: { route: summary.route, from, to, date: summary.date, movers: summary.movers, fromCents: summary.fromCents, firstName: person.name.split(/\s+/)[0] ?? null } });
       const price = summary.fromCents !== null ? `, from ${formatUsd(summary.fromCents)} (${summary.movers} movers)` : ", no instant prices";
       await notifyAdmins(`New moving lead, call now: ${person.name}, ${person.phone || "no phone"}, ${person.email}. ${summary.route}, ${summary.bedrooms} BR, ${summary.date}${price}. ${person.isNew ? "New account" : "Existing account"}.`);
     } catch (err) {

@@ -23,6 +23,7 @@ export type NurtureState = {
   userVerified: boolean;
   load: LoadSnapshot | null;
   submittedSince: boolean;
+  bookedSince: boolean;
   carrier: CarrierSnapshot | null;
   context: Record<string, unknown>;
 };
@@ -105,6 +106,14 @@ export function decide(sequence: SequenceId, step: number, s: NurtureState, time
       if (load.status !== "completed") return { kind: "stop", reason: load.status };
       if (step === 0) return { kind: "send", message: { template: "rate_carrier", load: { ...loadRef(load, s.context), publicId: load.publicId }, carrierName: load.carrierName ?? "your carrier" }, path: "review" };
       return { kind: "send", message: { template: "next_shipment", firstName: s.firstName }, path: "quote" };
+    }
+    case "moving_quote": {
+      if (s.bookedSince) return { kind: "stop", reason: "booked" };
+      const route = str(s.context.route);
+      if (!route) return { kind: "stop", reason: "no_route" };
+      const fromCents = typeof s.context.fromCents === "number" ? s.context.fromCents : null;
+      const movers = typeof s.context.movers === "number" ? s.context.movers : 0;
+      return { kind: "send", message: { template: "moving_quote", step, firstName: s.firstName, route, movers, fromPrice: fromCents !== null ? usd.format(fromCents / 100) : null, date: str(s.context.date) }, path: "moving" };
     }
     case "carrier_activation": {
       const c = s.carrier;

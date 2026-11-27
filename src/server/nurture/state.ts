@@ -86,6 +86,16 @@ async function submittedSince(e: EnrollmentRow) {
   return Boolean(loadRow);
 }
 
+async function bookedSince(e: EnrollmentRow) {
+  if (!e.userId) return false;
+  const [row] = await db
+    .select({ id: load.id })
+    .from(load)
+    .where(and(eq(load.shipperId, e.userId), ne(load.status, "draft"), gt(load.createdAt, e.createdAt)))
+    .limit(1);
+  return Boolean(row);
+}
+
 export async function loadNurtureState(e: EnrollmentRow, now: Date): Promise<{ state: NurtureState; recipientState: string | null }> {
   const sequence = e.sequence as SequenceId;
   const [account] = e.userId
@@ -95,6 +105,7 @@ export async function loadNurtureState(e: EnrollmentRow, now: Date): Promise<{ s
   const orgId = typeof e.context.orgId === "string" ? e.context.orgId : null;
   const carrier = sequence === "carrier_activation" && orgId ? await carrierSnapshot(orgId) : null;
   const submitted = sequence === "abandoned_form" ? await submittedSince(e) : false;
+  const booked = sequence === "moving_quote" ? await bookedSince(e) : false;
   const contextName = typeof e.context.firstName === "string" ? e.context.firstName : null;
   const contextState = typeof e.context.state === "string" ? e.context.state : null;
   return {
@@ -105,6 +116,7 @@ export async function loadNurtureState(e: EnrollmentRow, now: Date): Promise<{ s
       userVerified: Boolean(account?.emailVerified),
       load: loaded?.snapshot ?? null,
       submittedSince: submitted,
+      bookedSince: booked,
       carrier,
       context: e.context,
     },

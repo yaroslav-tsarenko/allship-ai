@@ -15,7 +15,8 @@ export type NurtureMessage =
   | { template: "carrier_verification"; companyName: string; status: "verified" | "pending" | "failed" }
   | { template: "carrier_payouts"; companyName: string }
   | { template: "carrier_rates"; companyName: string }
-  | { template: "carrier_bidding"; companyName: string; verified: boolean };
+  | { template: "carrier_bidding"; companyName: string; verified: boolean }
+  | { template: "moving_quote"; step: number; firstName: string | null; route: string; movers: number; fromPrice: string | null; date: string | null };
 
 export type NurtureTemplate = NurtureMessage["template"];
 
@@ -181,6 +182,40 @@ export function composeNurture(message: NurtureMessage): Composed {
         facts: loadFacts(message.load, [{ label: "Carrier", value: message.carrierName }]),
         actionLabel: "Leave a review",
       };
+    case "moving_quote": {
+      const facts: NurtureFact[] = [{ label: "Route", value: message.route }];
+      if (message.date) facts.push({ label: "Moving date", value: message.date });
+      if (message.fromPrice) facts.push({ label: "Lowest price", value: `${message.fromPrice} all in` });
+      const movers = message.movers > 0 ? plural(message.movers, "mover", "movers") : "movers";
+      const variants: Composed[] = [
+        {
+          subject: message.fromPrice ? `Your move from ${message.fromPrice}: reserve your mover` : "Your moving prices are saved",
+          preview: "Reserve with 10% today, pay the rest on delivery",
+          heading: "Your moving prices are saved",
+          paragraphs: [hi(message.firstName), `You compared ${movers} for your move. The prices are itemized and come from each mover's published rates, so there are no surprise add-ons.`, `To lock in a mover, pay the ${fee} booking fee today. The rest goes to the mover on delivery.`],
+          facts,
+          actionLabel: "See my prices",
+        },
+        {
+          subject: "Moving dates fill up. Lock yours in",
+          preview: "Good movers book out weeks ahead",
+          heading: "Lock in your moving date",
+          paragraphs: [hi(message.firstName), "Movers take a limited number of jobs per day, and weekends and month-ends go first. Reserving now holds your date with the mover you pick.", "If something changes, message the mover from your account. Every booking shows the full price up front."],
+          facts,
+          actionLabel: "Reserve my mover",
+        },
+        {
+          subject: "Still planning your move?",
+          preview: "We can help you pick the right mover",
+          heading: "Need help choosing a mover?",
+          paragraphs: [hi(message.firstName), "If you're unsure which mover fits, reply to this email with your questions. A real person on our team reads every reply.", "You can also change the date or home size and see fresh prices in under a minute."],
+          facts,
+          actionLabel: "Compare movers again",
+          after: "This is the last reminder about this move.",
+        },
+      ];
+      return variants[Math.min(message.step, variants.length - 1)]!;
+    }
     case "next_shipment":
       return {
         subject: "Shipping something else?",
@@ -273,6 +308,7 @@ export const sampleMessages: NurtureMessage[] = [
   { template: "carrier_payouts", companyName: "Lone Star Movers" },
   { template: "carrier_rates", companyName: "Lone Star Movers" },
   { template: "carrier_bidding", companyName: "Lone Star Movers", verified: true },
+  { template: "moving_quote", step: 0, firstName: "Dana", route: "New York, NY 10001 → Miami, FL 33101", movers: 5, fromPrice: "$4,309.80", date: "Dec 12" },
 ];
 
 const previewFooter: NurtureFooter = { reason: "You're getting this because you posted a load on AllShip AI.", unsubscribeUrl: "https://allship.ai/unsubscribe?t=example", unsubscribeLabel: "Unsubscribe", settingsUrl: "https://allship.ai/app/settings/notifications" };
