@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { orgHidden, userHidden } from "@/server/visibility";
 import { categories } from "@/content/categories";
 import { detailsSchema, LOAD_DETAILS_VERSION } from "@/features/loads/spec";
 import { addDays, routeIssues, scheduleIssues } from "@/features/loads/route-rules";
@@ -74,6 +75,7 @@ export async function createLoad(actor: Actor, raw: LoadInput) {
       .insert(load)
       .values({
         publicId,
+        hidden: await userHidden(actor.userId, tx),
         shipperId: actor.userId,
         category: input.category,
         title: input.title,
@@ -235,7 +237,7 @@ const publicFields = {
 
 export async function listOpenLoads({ categories, states, limit = 50 }: { categories?: string[]; states?: string[]; limit?: number } = {}) {
   const now = new Date();
-  const conditions = [eq(load.status, "open"), gt(load.biddingClosesAt, now)];
+  const conditions = [eq(load.status, "open"), gt(load.biddingClosesAt, now), eq(load.hidden, false)];
   if (categories?.length) conditions.push(inArray(load.category, categories as LoadRow["category"][]));
   if (states?.length) conditions.push(sql`(${load.pickup}->>'state' = any(${states}) or ${load.dropoff}->>'state' = any(${states}))`);
   return db.select(publicFields).from(load).where(and(...conditions)).orderBy(desc(load.publishedAt)).limit(limit);
@@ -247,6 +249,7 @@ export async function getLoadForCarrier(actor: Actor, publicId: string) {
   const sameOrg = row.carrierOrgId !== null && row.carrierOrgId === actor.orgId;
   const booked = sameOrg && (actor.orgRole === "owner" || actor.orgRole === "dispatcher" || row.driverId === actor.userId);
   if (!booked && row.status !== "open") return null;
+  if (!booked && row.hidden !== (await orgHidden(actor.orgId))) return null;
   const [myBid] = actor.orgId ? await db.select().from(bid).where(and(eq(bid.loadId, row.id), eq(bid.carrierOrgId, actor.orgId))).orderBy(desc(bid.createdAt)).limit(1) : [];
   const [competition] = await db.select({ n: sql<number>`count(*)::int` }).from(bid).where(and(eq(bid.loadId, row.id), eq(bid.status, "active")));
   const [shipper] = booked ? await db.select({ name: user.name, phone: user.phone }).from(user).where(eq(user.id, row.shipperId)).limit(1) : [];
@@ -297,6 +300,7 @@ export async function createPublicLoad(input: {
       .insert(load)
       .values({
         publicId,
+        hidden: await userHidden(input.shipperId, tx),
         shipperId: input.shipperId,
         category: input.category,
         title: input.title,

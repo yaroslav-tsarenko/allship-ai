@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { userHidden } from "@/server/visibility";
 import { NextResponse, type NextRequest } from "next/server";
 import { moveRequestSchema } from "@/features/moving/schema";
 import { volumeForBedrooms } from "@/features/moving/pricing";
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
     if ("error" in route) return to(request, "/moving");
     let quote: InstantQuoteRecord | null = null;
     if (stash.carrierOrgId) {
-      const [priced] = await priceCandidates(req, route, stash.carrierOrgId);
+      const [priced] = await priceCandidates(req, route, stash.carrierOrgId, await userHidden(session.user.id));
       if (priced) {
         quote = { carrierOrgId: priced.carrierOrgId, carrierName: priced.name, carrierCents: priced.carrierCents, lines: priced.lines, miles: route.miles, distanceMethod: route.method, volumeCuFt: volumeForBedrooms(req.bedrooms), quotedAt: new Date().toISOString() };
       }

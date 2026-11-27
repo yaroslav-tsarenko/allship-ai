@@ -1,5 +1,5 @@
 import "server-only";
-import { avg, count, eq } from "drizzle-orm";
+import { and, avg, count, eq } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { log } from "@/lib/log";
 import { db } from "@/server/db/client";
@@ -18,7 +18,7 @@ export const getMarketplaceStats = unstable_cache(
     try {
       const [[loads], [carriers], [ratings]] = await Promise.all([
         db.select({ n: count() }).from(load).where(eq(load.status, "completed")),
-        db.select({ n: count() }).from(carrierProfile).where(eq(carrierProfile.fmcsaStatus, "verified")),
+        db.select({ n: count() }).from(carrierProfile).where(and(eq(carrierProfile.fmcsaStatus, "verified"), eq(carrierProfile.hidden, false))),
         db.select({ n: count(), average: avg(review.rating) }).from(review),
       ]);
       const reviews = Number(ratings?.n ?? 0);

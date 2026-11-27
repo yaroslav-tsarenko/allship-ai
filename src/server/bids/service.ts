@@ -1,5 +1,6 @@
 import "server-only";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { orgHidden } from "@/server/visibility";
 import { env } from "@/env";
 import { bidInputSchema, type BidInput } from "@/features/loads/schema";
 import { ActionError } from "@/server/actions/safe-action";
@@ -22,6 +23,7 @@ export async function placeBid(actor: Actor, raw: BidInput) {
   const [target] = await db.select().from(load).where(eq(load.id, input.loadId)).limit(1);
   if (!target || target.status !== "open") throw new ActionError("This load is no longer taking bids.");
   if (target.shipperId === actor.userId) throw new ActionError("You can't bid on your own load.");
+  if (target.hidden !== (await orgHidden(orgId))) throw new ActionError("This load is no longer taking bids.");
   if (target.biddingClosesAt && target.biddingClosesAt < new Date()) throw new ActionError("Bidding on this load has closed.");
   if (input.estimatedDeliveryAt < input.estimatedPickupAt) throw new ActionError("Delivery can't be before pickup.");
   const amountCents = Math.round(input.amount * 100);

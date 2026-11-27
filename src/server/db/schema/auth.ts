@@ -24,6 +24,7 @@ export const user = pgTable(
     onboardingCompletedAt: timestamp({ withTimezone: true }),
     locale: text().notNull().default("en-US"),
     legacyId: text(),
+    hidden: boolean().notNull().default(false),
     twoFactorEnabled: boolean().default(false),
     role: text().default("user"),
     banned: boolean().default(false),

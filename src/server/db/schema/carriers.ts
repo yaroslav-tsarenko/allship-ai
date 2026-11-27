@@ -20,6 +20,7 @@ export const carrierProfile = pgTable(
     insuranceDocKey: text(),
     serviceStates: text().array().notNull().default([]),
     instantQuotes: boolean().notNull().default(false),
+    hidden: boolean().notNull().default(false),
     instantQuoteMinMiles: integer().notNull().default(0),
     instantQuoteMaxMiles: integer().notNull().default(3500),
     equipment: text().array().notNull().default([]),

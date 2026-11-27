@@ -24,6 +24,7 @@ export const load = pgTable(
   {
     id: id(),
     publicId: text().notNull(),
+    hidden: boolean().notNull().default(false),
     shipperId: text()
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),

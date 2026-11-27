@@ -10,6 +10,7 @@ import { tierGaps, validateTiers, volumeForBedrooms } from "@/features/moving/pr
 import { rateCardSchema } from "@/features/pricing/schema";
 import { getActor } from "@/server/actor";
 import { getSession } from "@/server/auth/session";
+import { userHidden } from "@/server/visibility";
 import { db } from "@/server/db/client";
 import { auditLog, carrierProfile, carrierRateTier, carrierServiceRates } from "@/server/db/schema";
 import { buildMoveLoad, findMatches, priceCandidates, type InstantQuoteRecord } from "@/server/matcher/service";
@@ -55,7 +56,8 @@ export const findMatchesAction = actionClient.inputSchema(moveRequestSchema).act
   const ip = await clientIp();
   if (!(await consumeRateLimit(`matcher:${ip}`, 30, 3600))) throw new ActionError("Too many searches from this connection. Try again in an hour or call us.");
   if (!(await verifyTurnstile(input.turnstileToken, ip))) throw new ActionError("Please complete the security check.");
-  const result = await findMatches(input);
+  const viewer = await getSession();
+  const result = await findMatches(input, await userHidden(viewer?.user.id));
   if (!result.ok) return { ok: false as const, field: result.field, message: result.message };
   return { ok: true as const, route: result.route, volumeCuFt: result.volumeCuFt, matches: result.matches, requirements: result.requirements };
 });
@@ -68,7 +70,8 @@ export const bookInstantQuoteAction = actionClient.inputSchema(bookingSchema).ac
   const req = input.request;
   const route = await resolveRoute(req.from, req.to);
   if ("error" in route) throw new ActionError("We couldn't find one of the addresses. Search again.");
-  const [priced] = await priceCandidates(req, route, input.carrierOrgId);
+  const viewer = await getSession();
+  const [priced] = await priceCandidates(req, route, input.carrierOrgId, await userHidden(viewer?.user.id));
   if (!priced) throw new ActionError("This carrier can no longer quote this move instantly. Search again to see current options.");
   if (priced.carrierCents !== input.quotedCarrierCents) {
     return { status: "price_changed" as const, carrierCents: priced.carrierCents, shipperTotalCents: priced.shipperTotalCents };

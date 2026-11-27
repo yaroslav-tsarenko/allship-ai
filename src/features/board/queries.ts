@@ -2,10 +2,11 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { bid, load, user } from "@/server/db/schema";
+import { loadVisibleToOrg } from "@/server/visibility";
 import type { BoardFilters } from "./filters";
 
 export async function listBoardLoads(filters: BoardFilters, orgId: string | null) {
-  const conditions = [eq(load.status, "open"), gt(load.biddingClosesAt, new Date())];
+  const conditions = [eq(load.status, "open"), gt(load.biddingClosesAt, new Date()), loadVisibleToOrg(orgId)];
   if (filters.categories.length) conditions.push(inArray(load.category, filters.categories));
   if (filters.from) conditions.push(sql`${load.pickup}->>'state' = ${filters.from}`);
   if (filters.to) conditions.push(sql`${load.dropoff}->>'state' = ${filters.to}`);
@@ -70,6 +71,6 @@ export async function carrierBoardSummary(orgId: string) {
   const [open] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(load)
-    .where(and(eq(load.status, "open"), gt(load.biddingClosesAt, new Date())));
+    .where(and(eq(load.status, "open"), gt(load.biddingClosesAt, new Date()), loadVisibleToOrg(orgId)));
   return { activeBids: row?.active ?? 0, wonBids: row?.won ?? 0, openLoads: open?.n ?? 0 };
 }

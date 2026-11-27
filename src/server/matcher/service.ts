@@ -10,6 +10,7 @@ import { log } from "@/lib/log";
 import { db } from "@/server/db/client";
 import { bid, carrierProfile, carrierRateTier, carrierServiceRates, load, loadEvent, member, organization, review } from "@/server/db/schema";
 import type { LoadStop } from "@/server/db/schema/loads";
+import { userHidden } from "@/server/visibility";
 import { newPublicLoadId } from "@/server/loads/ids";
 import { notifyUsers, orgStaffIds } from "@/server/notifications/notify";
 import { enroll } from "@/server/nurture";
@@ -69,10 +70,11 @@ type Candidate = {
   serviceStates: string[];
 };
 
-async function loadCandidates(route: { originState: string; destinationState: string; miles: number }, testLane: boolean, onlyOrgId?: string) {
+async function loadCandidates(route: { originState: string; destinationState: string; miles: number }, testLane: boolean, onlyOrgId?: string, hidden = false) {
   const miles = quoteMiles(route.miles);
   const where = [
     testLane ? eq(organization.slug, TEST_MOVER_SLUG) : ne(organization.slug, TEST_MOVER_SLUG),
+    eq(carrierProfile.hidden, hidden),
     eq(carrierProfile.instantQuotes, true),
     sql`${carrierProfile.instantQuoteMinMiles} <= ${miles}`,
     sql`${carrierProfile.instantQuoteMaxMiles} >= ${miles}`,
@@ -125,9 +127,9 @@ function requestOf(req: MoveRequestData, miles: number) {
   return { volumeCuFt: volumeForBedrooms(req.bedrooms), miles, packing: req.packing as PackingLevel, unpacking: req.unpacking, storageMonths: req.storage ? req.storageMonths : 0 };
 }
 
-export async function priceCandidates(req: MoveRequestData, route: ResolvedRoute, onlyOrgId?: string) {
+export async function priceCandidates(req: MoveRequestData, route: ResolvedRoute, onlyOrgId?: string, hidden = false) {
   const testLane = isTestLane(req, route);
-  const candidates = await loadCandidates({ originState: route.origin.state, destinationState: route.destination.state, miles: route.miles }, testLane, onlyOrgId);
+  const candidates = await loadCandidates({ originState: route.origin.state, destinationState: route.destination.state, miles: route.miles }, testLane, onlyOrgId, hidden);
   const priced: Omit<Match, "labels">[] = [];
   for (const c of candidates) {
     const quote = testLane
@@ -154,14 +156,14 @@ export async function priceCandidates(req: MoveRequestData, route: ResolvedRoute
   return priced;
 }
 
-export async function findMatches(req: MoveRequestData): Promise<MatchResult & { resolved?: ResolvedRoute }> {
+export async function findMatches(req: MoveRequestData, hidden = false): Promise<MatchResult & { resolved?: ResolvedRoute }> {
   const route = await resolveRoute(req.from, req.to);
   if ("error" in route) {
     return route.error === "origin"
       ? { ok: false, field: "from", message: "We couldn't find that place. Enter a 5-digit ZIP code or a city and state, like Austin, TX." }
       : { ok: false, field: "to", message: "We couldn't find that place. Enter a 5-digit ZIP code or a city and state, like Denver, CO." };
   }
-  const matches = rankMatches(await priceCandidates(req, route), MAX_MATCHES);
+  const matches = rankMatches(await priceCandidates(req, route, undefined, hidden), MAX_MATCHES);
   return {
     ok: true,
     resolved: route,
@@ -268,6 +270,7 @@ export async function insertMoveLoad(tx: Tx, shipperId: string, built: ReturnTyp
     .insert(load)
     .values({
       publicId,
+      hidden: await userHidden(shipperId, tx),
       shipperId,
       category: built.category,
       title: built.title,

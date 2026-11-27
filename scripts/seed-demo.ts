@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "dotenv";
 import { and, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
@@ -23,11 +23,15 @@ config();
 
 const args = new Set(process.argv.slice(2));
 const confirmed = args.has("--yes");
+const SHOWCASE = args.has("--showcase");
 const mode: "seed" | "reset" | "refresh" = args.has("--reset") ? "reset" : args.has("--refresh-locations") ? "refresh" : "seed";
 
 const DOMAIN = "allship.test";
-const USER_MARK = "demo";
-const ORG_MARK = "demo_org";
+const USER_MARK = SHOWCASE ? "showcase" : "demo";
+const ORG_MARK = SHOWCASE ? "showcase_org" : "demo_org";
+const SHOWCASE_INBOX = { local: "dev", domain: "yaroslavtsarenko.com" };
+const isDemoEmail = (email: string) => (SHOWCASE ? email.startsWith(`${SHOWCASE_INBOX.local}+`) && email.endsWith(`@${SHOWCASE_INBOX.domain}`) : email.endsWith(`@${DOMAIN}`));
+const inbox = (first: string, last: string) => `${SHOWCASE_INBOX.local}+${first}.${last}`.toLowerCase().replace(/[^a-z0-9.+]/g, "") + `@${SHOWCASE_INBOX.domain}`;
 const PASSWORD = process.env.DEMO_PASSWORD ?? "AllshipDemo2026!";
 const FEE_BPS = Number(process.env.PLATFORM_FEE_BPS ?? 1000);
 const APP_URL = (process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -77,7 +81,7 @@ type Person = {
   tryThis: string;
 };
 
-const people: Person[] = [
+const basePeople: Person[] = [
   { key: "shipper", email: `demo.shipper@${DOMAIN}`, firstName: "Emily", lastName: "Carter", phone: "(312) 555-0142", accountType: "shipper", joinedDaysAgo: 40, tryThis: "Loads: compare 3 bids on AS-DEM3BD and accept one (simulated payment), confirm AS-DEM9DL, review, track AS-DEM7ER / AS-DEM8TR live, messages" },
   { key: "shipper2", email: `demo.shipper2@${DOMAIN}`, firstName: "Jordan", lastName: "Alvarez", phone: "(713) 555-0187", accountType: "shipper", joinedDaysAgo: 12, tryThis: "Two open Houston loads; AS-DEMB2A already has a bid from Demo Freight Lines" },
   { key: "carrier", email: `demo.carrier@${DOMAIN}`, firstName: "Marcus", lastName: "Reed", phone: "(312) 555-0110", accountType: "carrier", org: "A", orgRole: "owner", joinedDaysAgo: 60, tryThis: "Board + bid, assign a driver on AS-DEM5BK, trips, team (pending invite), payouts, reviews + reply, pricing" },
@@ -91,7 +95,6 @@ const people: Person[] = [
   { key: "admin", email: `demo.admin@${DOMAIN}`, firstName: "Alex", lastName: "Morgan", phone: "(415) 555-0100", accountType: "shipper", admin: true, joinedDaysAgo: 90, tryThis: "Admin console with 2FA: disputes (AS-DEMDSP), payments, carriers, loads, users" },
 ];
 
-const INVITED_EMAIL = `demo.driver4@${DOMAIN}`;
 
 type OrgSpec = {
   key: OrgKey;
@@ -105,7 +108,7 @@ type OrgSpec = {
 
 const demoSnapshot = JSON.stringify({ demo: true, note: "Demo carrier created by scripts/seed-demo.ts. Not an FMCSA record." });
 
-const orgs: OrgSpec[] = [
+const baseOrgs: OrgSpec[] = [
   {
     key: "A",
     name: "Demo Freight Lines LLC",
@@ -201,7 +204,19 @@ const orgs: OrgSpec[] = [
   },
 ];
 
-const loadCodes = {
+const showcaseOrg: Record<OrgKey, Partial<OrgSpec> & { dbaName?: string | null }> = {
+  A: { name: "Windy City Moving & Freight LLC", slug: "windy-city-moving-freight", dbaName: "Windy City Moving" },
+  B: { name: "Lone Star Movers Inc", slug: "lone-star-movers-dallas" },
+  C: { name: "Prairie Line Logistics LLC", slug: "prairie-line-logistics" },
+};
+const orgs: OrgSpec[] = SHOWCASE
+  ? baseOrgs.map((o) => {
+      const { dbaName, ...rest } = showcaseOrg[o.key];
+      return { ...o, ...rest, profile: { ...o.profile, legalName: rest.name ?? o.profile.legalName, ...(dbaName !== undefined ? { dbaName } : {}), website: null, usdotNumber: String(Number(o.profile.usdotNumber) + 50000), mcNumber: String(Number(o.profile.mcNumber) + 5000) } };
+    })
+  : baseOrgs;
+
+const demoLoadCodes = {
   draft: "AS-DEM2DR",
   bids: "AS-DEM3BD",
   closing: "AS-DEM4CL",
@@ -217,7 +232,27 @@ const loadCodes = {
   rv: "AS-DEMB2A",
   truck: "AS-DEMB2B",
 } as const;
+const showcaseLoadCodes: Record<keyof typeof demoLoadCodes, string> = {
+  draft: "AS-K7Q2WM",
+  bids: "AS-R4X9TB",
+  closing: "AS-H2N6PD",
+  booked: "AS-V8C3JL",
+  assigned: "AS-Z5M7QA",
+  enRoute: "AS-F9T2KR",
+  inTransit: "AS-W3P8XN",
+  delivered: "AS-B6L4HD",
+  completed: "AS-Q2J9VC",
+  disputed: "AS-M7D5SE",
+  cancelled: "AS-T4G8YU",
+  expired: "AS-N3R6ZE",
+  rv: "AS-C8K2RV",
+  truck: "AS-P5W7TK",
+};
+const loadCodes = SHOWCASE ? showcaseLoadCodes : demoLoadCodes;
 const allCodes = Object.values(loadCodes) as string[];
+const renameCodes = (text: string) => (SHOWCASE ? Object.entries(demoLoadCodes).reduce((t, [k, code]) => t.replaceAll(code, showcaseLoadCodes[k as keyof typeof demoLoadCodes]), text).replaceAll("Demo Freight Lines", "Windy City Moving") : text);
+const people: Person[] = SHOWCASE ? basePeople.filter((p) => !p.admin).map((p) => ({ ...p, email: inbox(p.firstName, p.lastName), tryThis: renameCodes(p.tryThis) })) : basePeople;
+const INVITED_EMAIL = SHOWCASE ? inbox("Nina", "Patel") : `demo.driver4@${DOMAIN}`;
 
 if (!DB_URL) throw new Error("DATABASE_URL_MIGRATIONS or DATABASE_URL is required");
 if (PASSWORD.length < 10 || PASSWORD.length > 128) throw new Error("DEMO_PASSWORD must be 10-128 characters (the app's password policy)");
@@ -269,11 +304,11 @@ async function safetyCheck() {
   const emails = people.map((p) => p.email);
   const existing = await db.select({ id: schema.user.id, email: schema.user.email }).from(schema.user).where(inArray(schema.user.email, emails));
   for (const row of existing) {
-    if (!row.email.endsWith(`@${DOMAIN}`)) problems.push(`${row.email} is not on @${DOMAIN}`);
+    if (!isDemoEmail(row.email)) problems.push(`${row.email} is not a demo address`);
     if (marks.users.get(row.email) !== row.id) problems.push(`${row.email} exists but was not created by this script (no "${USER_MARK}" marker in legacy_map)`);
   }
   for (const [email, id] of marks.users) {
-    if (!email.endsWith(`@${DOMAIN}`)) problems.push(`legacy_map marker ${email} is not on @${DOMAIN}`);
+    if (!isDemoEmail(email)) problems.push(`legacy_map marker ${email} is not a demo address`);
     const [row] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, id)).limit(1);
     if (row && row.email !== email) problems.push(`marker for ${email} points to a user with email ${row.email}`);
   }
@@ -793,6 +828,17 @@ async function track(c: Ctx, row: LoadRow, route: Point[], count: number, endFra
   await c.tx.insert(schema.driverLocation).values(values);
 }
 
+async function hideShowcase(tx: Tx, userIds: string[], orgIds: string[]) {
+  const legacy = await tx.select().from(schema.legacyMap).where(inArray(schema.legacyMap.collection, ["demo", "demo_org"]));
+  const allUsers = [...userIds, ...legacy.filter((r) => r.collection === "demo").map((r) => r.newId)];
+  const allOrgs = [...orgIds, ...legacy.filter((r) => r.collection === "demo_org").map((r) => r.newId)];
+  if (allUsers.length) {
+    await tx.update(schema.user).set({ hidden: true }).where(inArray(schema.user.id, allUsers));
+    await tx.update(schema.load).set({ hidden: true }).where(inArray(schema.load.shipperId, allUsers));
+  }
+  if (allOrgs.length) await tx.update(schema.carrierProfile).set({ hidden: true }).where(inArray(schema.carrierProfile.orgId, allOrgs));
+}
+
 async function seedUsersAndOrgs(tx: Tx, hashes: Map<string, string>, existing: Awaited<ReturnType<typeof markers>>) {
   const users = {} as Record<PersonKey, string>;
   for (const p of people) {
@@ -1293,7 +1339,7 @@ function printPlan() {
   console.log("\nNothing outside the demo markers and @allship.test emails is touched. No emails, Stripe or OpenAI calls.");
 }
 
-function printAccounts(totp: { secret: string; codes: string[]; reused: boolean }, invitationId: string, mediaSkipped: number) {
+async function printAccounts(totp: { secret: string; codes: string[]; reused: boolean }, invitationId: string, mediaSkipped: number) {
   const pass = process.env.DEMO_PASSWORD ? "(your DEMO_PASSWORD)" : PASSWORD;
   const rows = people.map((p) => ({
     role: p.admin ? "Admin" : p.orgRole ? `${orgs.find((o) => o.key === p.org)!.name.replace(/ (LLC|Inc)$/, "")} · ${p.orgRole}` : "Shipper",
@@ -1303,12 +1349,18 @@ function printAccounts(totp: { secret: string; codes: string[]; reused: boolean 
   }));
   console.log("\nDemo accounts\n");
   console.table(rows);
-  const uri = createOTP(totp.secret, { digits: 6 }).url("AllShip AI", `demo.admin@${DOMAIN}`);
-  const base32 = new URL(uri).searchParams.get("secret");
-  console.log(`\nAdmin two-step verification (${totp.reused ? "unchanged since the last run" : "new secret"}):`);
-  console.log(`  otpauth URI : ${uri}`);
-  console.log(`  setup key   : ${base32}  (TOTP, SHA-1, 6 digits, 30 s)`);
-  console.log(`  backup codes: ${totp.codes.join("  ")}`);
+  if (SHOWCASE && process.env.SHOWCASE_ACCOUNTS_FILE) {
+    const roles = rows.map((r) => ({ ...r, password: PASSWORD }));
+    await writeFile(process.env.SHOWCASE_ACCOUNTS_FILE, JSON.stringify({ appUrl: APP_URL, accounts: roles, loads: loadCodes }, null, 2), { mode: 0o600 });
+  }
+  if (!SHOWCASE) {
+    const uri = createOTP(totp.secret, { digits: 6 }).url("AllShip AI", `demo.admin@${DOMAIN}`);
+    const base32 = new URL(uri).searchParams.get("secret");
+    console.log(`\nAdmin two-step verification (${totp.reused ? "unchanged since the last run" : "new secret"}):`);
+    console.log(`  otpauth URI : ${uri}`);
+    console.log(`  setup key   : ${base32}  (TOTP, SHA-1, 6 digits, 30 s)`);
+    console.log(`  backup codes: ${totp.codes.join("  ")}`);
+  }
   console.log(`\nPending invitation for ${INVITED_EMAIL}: ${APP_URL}/invite/${invitationId}`);
   console.log("\nNotes:");
   console.log(`  • GPS on ${loadCodes.enRoute} and ${loadCodes.inTransit} was stamped "1–2 min ago" just now and ages from here. Run pnpm demo:seed --refresh-locations --yes to bring it back to now.`);
@@ -1381,18 +1433,19 @@ async function main() {
     }
     const c: Ctx = { tx, users, orgIds, staff, owners, orgNames, mediaSkipped: 0 };
     await seedMarketplace(c);
-    const totp = await adminTwoFactor(tx, users.admin);
+    const totp = SHOWCASE ? { secret: "", codes: [], reused: false } : await adminTwoFactor(tx, users.admin);
+    if (SHOWCASE) await hideShowcase(tx, Object.values(users), Object.values(orgIds));
     const unbalanced = await tx
       .select({ journalId: schema.ledgerEntry.journalId, total: sql<number>`sum(${schema.ledgerEntry.amountCents})::int` })
       .from(schema.ledgerEntry)
-      .where(like(schema.ledgerEntry.memo, "%AS-DEM%"))
+      .where(or(...allCodes.map((code) => like(schema.ledgerEntry.memo, `%${code}%`))))
       .groupBy(schema.ledgerEntry.journalId)
       .having(sql`sum(${schema.ledgerEntry.amountCents}) <> 0`);
     if (unbalanced.length) throw new Error(`Ledger journals don't balance: ${JSON.stringify(unbalanced)}`);
     return { totp, invitationId, mediaSkipped: c.mediaSkipped };
   });
   await removeLocalMedia(before.loadIds);
-  printAccounts(result.totp, result.invitationId, result.mediaSkipped);
+  await printAccounts(result.totp, result.invitationId, result.mediaSkipped);
   console.log("");
 }
 

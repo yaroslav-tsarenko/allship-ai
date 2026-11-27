@@ -14,11 +14,11 @@ export const getLiveBoardStats = unstable_cache(
         db
           .select({ n: count() })
           .from(load)
-          .where(and(eq(load.status, "open"), gt(load.biddingClosesAt, new Date()))),
+          .where(and(eq(load.status, "open"), gt(load.biddingClosesAt, new Date()), eq(load.hidden, false))),
         db
           .select({ n: sql<number>`count(distinct s)::int` })
           .from(sql`${carrierProfile}, unnest(${carrierProfile.serviceStates}) as s`)
-          .where(eq(carrierProfile.fmcsaStatus, "verified")),
+          .where(and(eq(carrierProfile.fmcsaStatus, "verified"), eq(carrierProfile.hidden, false))),
       ]);
       return { openLoads: Number(open?.n ?? 0), carrierStates: Number(states?.n ?? 0) };
     } catch (error) {
