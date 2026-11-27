@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/icons.generated";
 import { categories } from "@/content/categories";
 import { formatUsd } from "@/lib/money";
-import type { AssistantAction } from "@/server/ai/types";
+import type { AssistantAction, ResultCard } from "@/server/ai/types";
 import { announcePrefill, storeBidPrefill, storeLoadPrefill } from "./prefill";
 
 export function startTour(tourId: string) {
@@ -64,6 +64,10 @@ export function ActionCard({
       </Button>
     );
   }
+
+  if (action.type === "card") return <ResultCardView card={action.card} onOpen={() => onDone("navigate")} />;
+
+  if (action.type === "reply") return null;
 
   if (action.type === "prefill_load") {
     const p = action.prefill;
@@ -130,6 +134,59 @@ export function ActionCard({
       >
         {action.label}
       </Button>
+    </div>
+  );
+}
+
+function ResultCardView({ card, onOpen }: { card: ResultCard; onOpen: () => void }) {
+  const router = useRouter();
+  const href = card.href && /^\/app(\/|$)/.test(card.href) ? card.href : null;
+  return (
+    <div className="border-outline-variant bg-surface flex flex-col gap-2 rounded-md border p-4">
+      <div className="min-w-0">
+        {card.eyebrow && <p className="text-label-md text-on-surface-variant capitalize">{card.eyebrow}</p>}
+        <p className="text-title-sm text-on-surface break-words">{card.title}</p>
+        {card.subtitle && <p className="text-body-md text-on-surface-variant">{card.subtitle}</p>}
+      </div>
+      {card.lines && card.lines.length > 0 && (
+        <ul className="text-body-sm text-on-surface-variant flex flex-col gap-0.5">
+          {card.lines.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {href && (
+        <Button
+          variant="tonal"
+          size="sm"
+          className="self-start"
+          trailing={<Icon icon={arrowForwardIcon} size={18} />}
+          onClick={() => {
+            router.push(href);
+            onOpen();
+          }}
+        >
+          {card.hrefLabel ?? "Open"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function QuickReplies({
+  replies,
+  onReply,
+}: {
+  replies: Extract<AssistantAction, { type: "reply" }>[];
+  onReply: (text: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {replies.map((r, i) => (
+        <Button key={i} variant={r.tone === "primary" ? "filled" : "outlined"} size="sm" onClick={() => onReply(r.text)}>
+          {r.label}
+        </Button>
+      ))}
     </div>
   );
 }

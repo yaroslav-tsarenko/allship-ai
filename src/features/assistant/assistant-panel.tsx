@@ -23,7 +23,7 @@ import { cn } from "@/lib/cn";
 import { listAiThreadsAction } from "@/server/actions/ai";
 import type { AssistantAction, StoredPart } from "@/server/ai/types";
 import type { ViewerRole } from "@/server/viewer/viewer";
-import { ActionCard } from "./action-card";
+import { ActionCard, QuickReplies } from "./action-card";
 import { loadHrefFor, pageContextFor, suggestionsFor } from "./context";
 import { Markdown } from "./markdown";
 import { SparkIcon } from "./spark-icon";
@@ -68,6 +68,7 @@ function AssistantMessage({
   onRetry,
   onAction,
   onLink,
+  onReply,
 }: {
   message: ChatMessage;
   isLast: boolean;
@@ -75,10 +76,13 @@ function AssistantMessage({
   onRetry: () => void;
   onAction: (kind: "navigate" | "tour") => void;
   onLink: () => void;
+  onReply: (text: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const text = textOf(message.parts);
-  const actions = message.parts.flatMap((p) => (p.type === "action" ? [p.action] : [])) as AssistantAction[];
+  const allActions = message.parts.flatMap((p) => (p.type === "action" ? [p.action] : [])) as AssistantAction[];
+  const actions = allActions.filter((a) => a.type !== "reply");
+  const replies = allActions.flatMap((a) => (a.type === "reply" ? [a] : []));
   const streaming = message.status === "streaming";
   const hasTools = message.parts.some((p) => p.type === "tool");
   const toolsLive = streaming && !text;
@@ -114,6 +118,9 @@ function AssistantMessage({
               <ActionCard key={i} action={action} onDone={onAction} />
             ))}
           </div>
+        )}
+        {replies.length > 0 && isLast && message.status === "done" && (
+          <QuickReplies replies={replies} onReply={onReply} />
         )}
         {message.status === "error" && (
           <div className="text-body-md text-error flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -421,6 +428,7 @@ export default function AssistantPanel({
                         onRetry={chat.retry}
                         onAction={onAction}
                         onLink={onLink}
+                        onReply={submit}
                       />
                     </li>
                   ),
