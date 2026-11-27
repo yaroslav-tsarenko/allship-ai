@@ -148,7 +148,7 @@ const fallbackOpeners = [
   "Let me point you in the right direction.",
   "I'm not sure I caught that exactly.",
   "Good question. Here's how I can help with it.",
-  "I can help with that from here.",
+  "Here's what I can do for you right now.",
 ];
 
 const fallbackBodies: Record<"shipper" | "staff" | "driver", string[]> = {

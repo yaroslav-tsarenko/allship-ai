@@ -7,10 +7,9 @@ import type { Actor } from "@/server/actor";
 import { db } from "@/server/db/client";
 import { aiMessage, aiThread } from "@/server/db/schema";
 import type { ViewerRole } from "@/server/viewer/viewer";
-import { offlineReply } from "./offline";
 import { systemPrompt } from "./prompt";
 import { fallbackReply, hiccupNote, suggestionsFor, type CannedReply } from "./canned";
-import { runScript, type ScriptReply } from "./scripts";
+import { runScript, searchFaq, type ScriptReply } from "./scripts";
 import { openAiToolSpecs, runTool, type ToolContext } from "./tools";
 import type { AnswerSource, AssistantAction, PageContext, PendingAction, StoredPart, StreamEvent } from "./types";
 import { log } from "@/lib/log";
@@ -203,20 +202,12 @@ export async function* runAssistant(input: { actor: Actor; threadId: string | nu
       }
     }
     if (!answer.trim()) {
-      if (aiConfigured()) intent = failed ? "fallback.model_error" : "fallback.model_empty";
       source = "offline";
-      try {
-        for await (const event of offlineReply(ctx, text, page)) {
-          yield track(event);
-          while (pending.length) yield track(pending.shift()!);
-        }
-      } catch (error) {
-        log.warn("assistant offline reply failed", { scope: "ai", err: error });
-      }
-      if (!answer.trim()) {
-        intent = "fallback.canned";
-        for (const event of cannedEvents(fallbackReply(role, name))) yield track(event);
-      }
+      intent = aiConfigured() ? (failed ? "fallback.model_error" : "fallback.model_empty") : "fallback.no_model";
+      const help = searchFaq(text, role).find((h) => h.score >= 4);
+      const reply = help ? { topic: "faq", text: help.answer, replies: suggestionsFor(role), links: [] } : fallbackReply(role, name);
+      if (help) intent = `${intent}.faq`;
+      for (const event of cannedEvents(reply)) yield track(event);
     } else if (failed) {
       intent = "openai.partial";
       for (const event of words(`\n\n${hiccupNote()}`)) yield track(event);

@@ -269,6 +269,24 @@ describe("shipper: create a move", () => {
   });
 });
 
+describe("tour and estimates", () => {
+  it.each(["shipper", "owner", "driver"] as const)("offers the welcome tour for %s", async (role) => {
+    const r = await turn(ctxFor(role), "Show me around");
+    expect(r?.actions.find((a) => a.type === "start_tour")).toMatchObject({ tourId: role === "shipper" ? "welcome-shipper" : role === "driver" ? "welcome-driver" : "welcome-carrier" });
+  });
+
+  it("estimates a move from bedrooms and miles", async () => {
+    const r = await turn(ctxFor("shipper"), "Roughly what does it cost to move a 2-bedroom apartment 900 miles?");
+    expect(r?.text).toMatch(/\$[\d,]+ to \$[\d,]+/);
+    expect(replies(r)).toContain("I want to move");
+  });
+
+  it("asks for what's missing in an estimate", async () => {
+    const r = await turn(ctxFor("shipper"), "how much does a move cost?");
+    expect(r?.text).toContain("bedrooms and the route");
+  });
+});
+
 describe("shipper: other loads, bids and status", () => {
   it("drafts a car load into the form instead of writing", async () => {
     const r = await turn(ctxFor("shipper"), "ship a car from Dallas, TX to 80202 on Dec 3");

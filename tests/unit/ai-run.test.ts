@@ -15,9 +15,7 @@ const model = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("openai", () => ({ default: class { responses = { create: model.create }; } }));
 
 const scripts = vi.hoisted(() => ({ runScript: vi.fn() }));
-vi.mock("@/server/ai/scripts", () => scripts);
-const offline = vi.hoisted(() => ({ offlineReply: vi.fn() }));
-vi.mock("@/server/ai/offline", () => offline);
+vi.mock("@/server/ai/scripts", () => ({ ...scripts, searchFaq: (q: string) => (q.includes("charge") ? [{ question: "How much does AllShip AI charge?", answer: "We charge a 10% fee.", score: 6 }] : []) }));
 vi.mock("@/server/ai/tools", () => ({ openAiToolSpecs: () => [], runTool: vi.fn() }));
 
 const { runAssistant } = await import("@/server/ai/run");
@@ -41,9 +39,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   dbState.fail = false;
   scripts.runScript.mockResolvedValue(null);
-  offline.offlineReply.mockImplementation(async function* () {
-    yield { type: "text", delta: "Offline answer." };
-  });
 });
 
 describe("runAssistant never fails the user", () => {
@@ -61,25 +56,28 @@ describe("runAssistant never fails the user", () => {
     expect(r.done).toMatchObject({ source: "script" });
   });
 
-  it("falls back when the model throws", async () => {
+  it("falls back to a varied canned answer when the model throws", async () => {
     model.create.mockRejectedValue(new Error("429 quota exceeded"));
     const r = await collect();
     expect(r.events.some((e) => e.type === "error")).toBe(false);
-    expect(r.text).toBe("Offline answer.");
+    expect(r.text.length).toBeGreaterThan(40);
+    expect(r.done).toMatchObject({ source: "offline" });
+  });
+
+  it("answers from the help center when the model is down", async () => {
+    model.create.mockRejectedValue(new Error("401"));
+    const r = await collect("how much do you charge");
+    expect(r.text).toBe("We charge a 10% fee.");
   });
 
   it("falls back when the model returns nothing", async () => {
     model.create.mockResolvedValue(streamOf());
     const r = await collect();
-    expect(r.text).toBe("Offline answer.");
+    expect(r.text.length).toBeGreaterThan(40);
   });
 
   it("uses a canned answer when everything else fails", async () => {
     model.create.mockRejectedValue(new Error("timeout"));
-    offline.offlineReply.mockImplementation(async function* () {
-      yield* [];
-      throw new Error("db down");
-    });
     scripts.runScript.mockRejectedValue(new Error("script bug"));
     const r = await collect();
     expect(r.events.some((e) => e.type === "error")).toBe(false);

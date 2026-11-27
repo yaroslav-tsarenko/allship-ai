@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { carrierFaq, paymentsFaq, safetyFaq, shipperFaq } from "@/components/marketing/company/faq-content";
 import { listBoardLoads } from "@/features/board/queries";
 import { fieldsOf } from "@/features/loads/spec";
+import { tourMeta, welcomeTourFor } from "@/features/tours/ids";
+import { cubicFeetForHome, estimateMove } from "@/components/marketing/tools/moving-cost-math";
 import { formatUsd } from "@/lib/money";
 import { ActionError } from "@/server/actions/safe-action";
 import type { Actor } from "@/server/actor";
@@ -72,6 +74,7 @@ class Reply {
 
 const place = (s: { city?: string | null; state?: string | null; postalCode?: string | null }) => [s.city, s.state].filter(Boolean).join(", ") || s.postalCode || "Unknown";
 const isStaff = (role: ViewerRole) => role === "owner" || role === "dispatcher";
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const withFee = (cents: number) => Math.round(cents * SERVICE_FEE);
 const firstName = (actor: Actor) => actor.name.split(" ")[0] || "there";
 const errorText = (err: unknown) => (err instanceof ActionError ? err.message : "Something went wrong on our side. Try again in a moment.");
@@ -93,10 +96,13 @@ export function isFresh(pending: PendingAction | null | undefined, now: Date): p
   return Boolean(pending && now.getTime() - new Date(pending.at).getTime() < PENDING_TTL_MS);
 }
 
-const knowledge = [...shipperFaq, ...carrierFaq, ...paymentsFaq, ...safetyFaq];
+const knowledgeFor = (role?: ViewerRole) => (!role ? [...shipperFaq, ...carrierFaq, ...paymentsFaq, ...safetyFaq] : role === "shipper" ? [...shipperFaq, ...paymentsFaq, ...safetyFaq] : [...carrierFaq, ...safetyFaq, ...paymentsFaq]);
 
-export function searchFaq(query: string) {
-  const terms = [...new Set(query.toLowerCase().split(/\W+/).filter((t) => t.length > 2 && !["the", "and", "how", "what", "does", "can", "you", "for", "are", "with", "when", "much"].includes(t)))];
+export function searchFaq(query: string, role?: ViewerRole) {
+  const knowledge = knowledgeFor(role);
+  const stem = (t: string) => (t.length > 3 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t);
+  const synonyms: Record<string, string[]> = { fee: ["charge", "cost"], commission: ["charge", "fee"], price: ["cost", "charge"], escrow: ["charged", "escrow"], refund: ["cancel", "refund"], insurance: ["insur"], verified: ["verif"], verification: ["verif"], payout: ["paid", "payout"], paid: ["paid", "payout"] };
+  const terms = [...new Set(query.toLowerCase().split(/\W+/).map(stem).flatMap((t) => [t, ...(synonyms[t] ?? [])]).filter((t) => t.length > 2 && !["the", "and", "how", "what", "does", "can", "you", "for", "are", "with", "when", "much"].includes(t)))];
   return knowledge
     .map((item) => {
       const q = item.question.toLowerCase();
@@ -230,7 +236,7 @@ async function prepareMove(ctx: ScriptContext, slots: MoveSlots): Promise<Script
       eyebrow: `#${i + 1}${m.labels.length ? ` · ${m.labels.map((l) => l.replace(/_/g, " ")).join(", ")}` : ""}`,
       title: m.name,
       subtitle: `${formatUsd(m.shipperTotalCents)} total with the service fee`,
-      lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${m.reviewCount} reviews` : "New on AllShip", `${m.completedLoads} completed loads`],
+      lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${plural(m.reviewCount, "review")}` : "New on AllShip", `${plural(m.completedLoads, "completed load")}`],
     }),
   );
   if (quotes.length) {
@@ -330,8 +336,8 @@ function bidCard(b: { carrierName: string; amountCents: number; fmcsaStatus: str
     subtitle: `${formatUsd(b.amountCents)} bid · ${formatUsd(withFee(b.amountCents))} with the fee`,
     lines: [
       b.fmcsaStatus === "verified" ? "FMCSA verified" : "Not verified yet",
-      b.rating && b.reviews ? `Rated ${b.rating} from ${b.reviews} reviews` : "No reviews yet",
-      `${b.completedLoads} completed loads`,
+      b.rating && b.reviews ? `Rated ${b.rating} from ${plural(b.reviews, "review")}` : "No reviews yet",
+      `${plural(b.completedLoads, "completed load")}`,
       b.estimatedPickupAt ? `Pickup ${prettyDate(b.estimatedPickupAt.toISOString())}, delivery ${prettyDate(b.estimatedDeliveryAt?.toISOString())}` : "",
     ].filter(Boolean),
   };
@@ -369,7 +375,7 @@ async function findCarriers(ctx: ScriptContext, publicId: string | undefined): P
     const result = await findMatches(moveRequest({ from, to, bedrooms: moveRequestStored.bedrooms, date: data.load.pickup.windowStart.slice(0, 10) < todayIso(ctx.now) ? todayIso(ctx.now) : data.load.pickup.windowStart.slice(0, 10), moveType: moveRequestStored.moveType }));
     if (result.ok && result.matches.length) {
       r.say(`Movers with instant prices for ${id}, best match first:`);
-      result.matches.slice(0, 3).forEach((m, i) => r.card({ eyebrow: `#${i + 1}`, title: m.name, subtitle: `${formatUsd(m.shipperTotalCents)} total with the fee`, lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${m.reviewCount} reviews` : "New on AllShip", `${m.completedLoads} completed loads`] }));
+      result.matches.slice(0, 3).forEach((m, i) => r.card({ eyebrow: `#${i + 1}`, title: m.name, subtitle: `${formatUsd(m.shipperTotalCents)} total with the fee`, lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${plural(m.reviewCount, "review")}` : "New on AllShip", `${plural(m.completedLoads, "completed load")}`] }));
     }
   }
   if (ranked.length) {
@@ -396,18 +402,41 @@ function shipperNextStep(status: LoadStatus) {
     case "assigned":
       return "A driver is assigned. You'll see live location once they head to pickup.";
     case "en_route_to_pickup":
-      return "The driver is on the way to pickup.";
+      return "You can follow the driver live on the load page.";
     case "in_transit":
-      return "Your shipment is on the road.";
+      return "It's loaded and on the road. Follow it live on the load page.";
     case "delivered":
       return "It was delivered. Confirm delivery to release payment, or report a problem within 72 hours.";
+    case "disputed":
+      return "Our team is reviewing the dispute. Add any details in the load chat.";
     default:
       return "";
   }
 }
 
+const motionOrder: LoadStatus[] = ["in_transit", "en_route_to_pickup", "delivered", "assigned", "booked", "awaiting_payment", "disputed", "open", "draft"];
+
+async function statusOverview(ctx: ScriptContext): Promise<ScriptReply | null> {
+  const loads = await listShipperLoads(ctx.actor, "active");
+  if (loads.length < 2) return null;
+  const sorted = [...loads].sort((a, b) => motionOrder.indexOf(a.status as LoadStatus) - motionOrder.indexOf(b.status as LoadStatus));
+  const r = new Reply("load_status.overview").tool("list_my_loads", "Looking up your loads");
+  const lines = sorted.slice(0, 6).map((l) => {
+    const status = l.status as LoadStatus;
+    const extra = status === "open" ? ` ${l.bids} bid${l.bids === 1 ? "" : "s"} so far.` : ` ${shipperNextStep(status)}`;
+    return `- **${l.publicId}** ${place(l.pickup)} → ${place(l.dropoff)}: ${statusLabels[status].toLowerCase()}.${extra}`.trimEnd();
+  });
+  r.say(`Here's where your ${loads.length} active loads stand:\n\n${lines.join("\n")}`);
+  sorted.slice(0, 3).forEach((l) => r.reply(`Details · ${l.publicId}`, `status of ${l.publicId}`));
+  return r.done();
+}
+
 async function loadStatus(ctx: ScriptContext, publicId: string | undefined): Promise<ScriptReply> {
   const r = new Reply("load_status");
+  if (!publicId && !ctx.page?.publicId) {
+    const overview = await statusOverview(ctx);
+    if (overview) return overview;
+  }
   const id = await resolveShipperLoad(ctx, publicId, r, "any");
   if (!id) return r.done();
   r.tool("get_my_load", "Reading the load");
@@ -636,7 +665,11 @@ async function prepareAssign(ctx: ScriptContext, slots: Extract<PendingAction, {
   if (!slots.publicId) {
     const open = upcoming.filter((t) => !t.driverId);
     if (open.length === 1) slots.publicId = open[0]!.publicId;
-    else {
+    else if (!open.length && !slots.driver) {
+      r.say(upcoming.length ? `All ${upcoming.length} upcoming trip${upcoming.length === 1 ? " has" : "s have"} a driver: ${upcoming.slice(0, 5).map((t) => `${t.publicId} (${t.driverName ?? "assigned"})`).join(", ")}. To swap one, say "assign <name> to <load ID>".` : "You don't have booked trips waiting for a driver. Once a shipper accepts one of your bids, I can assign it.");
+      if (!upcoming.length) r.reply("Find loads", "find loads on my lanes");
+      return r.done();
+    } else {
       r.say(open.length ? "Which booked load should I assign?" : "Which load? Send the load ID, like AS-7K2P9Q.");
       open.slice(0, 5).forEach((t) => r.reply(`${t.publicId} · ${place(t.pickup)} → ${place(t.dropoff)}`.slice(0, 60), t.publicId));
       r.pending = { kind: "assign_driver", stage: "collect", ask: "publicId", slots, at: stamp(ctx.now) };
@@ -693,7 +726,9 @@ async function nextPickup(ctx: ScriptContext): Promise<ScriptReply> {
   const r = new Reply("next_pickup").tool("list_trips", "Looking up your trips");
   if (!ctx.actor.orgId) return r.say("You're not on a carrier team yet.").done();
   const { active, upcoming } = await driverTrips(ctx);
-  const next = active[0] ?? [...upcoming].sort((a, b) => (a.pickup.windowStart ?? "9").localeCompare(b.pickup.windowStart ?? "9"))[0];
+  const rolling = active.find((t) => t.status === "en_route_to_pickup" || t.status === "in_transit");
+  const soonest = [...upcoming].sort((a, b) => (a.pickup.windowStart ?? "9").localeCompare(b.pickup.windowStart ?? "9"))[0];
+  const next = rolling ?? soonest ?? active[0];
   if (!next) return r.say("You don't have trips right now. Your dispatcher will assign one, and you'll get a notification.").done();
   const step = nextStepFor(next.status, Boolean(next.driverId));
   r.say(`Next up: **${next.publicId}**, ${place(next.pickup)} → ${place(next.dropoff)}. ${step ?? ""}`.trim());
@@ -755,9 +790,32 @@ async function shareLocation(ctx: ScriptContext): Promise<ScriptReply> {
   return r.done();
 }
 
-function faq(query: string): ScriptReply | null {
-  const hits = searchFaq(query);
-  if (!hits.length || hits[0]!.score < 3) return null;
+function tour(ctx: ScriptContext): ScriptReply {
+  const id = welcomeTourFor(ctx.role);
+  const r = new Reply("tour");
+  r.say(pick(["Sure. Start the tour and I'll point out each part of the dashboard as we go.", "Happy to. The tour takes about a minute and shows where everything lives.", "Let's do it. Hit the button and I'll walk you through the main screens."]));
+  r.actions.push({ type: "start_tour", tourId: id, label: `Show me: ${tourMeta[id].title}` });
+  return r.done();
+}
+
+function moveEstimate(ctx: ScriptContext, bedrooms: number | undefined, miles: number | undefined): ScriptReply {
+  const r = new Reply("move_estimate");
+  if (!bedrooms || !miles) {
+    r.say(`I can give you real prices from verified movers. Tell me ${!bedrooms && !miles ? "how many bedrooms and the route" : !bedrooms ? "how many bedrooms" : "where from and where to"}, like "move 2 bedrooms from 10001 to 33101 on Dec 12".`);
+    if (ctx.role === "shipper") r.reply("Plan a move", "I want to move", "primary");
+    return r.done();
+  }
+  const e = estimateMove({ cubicFeet: cubicFeetForHome(String(Math.min(bedrooms, 8)) as never), miles, packing: "none" as never, storageMonths: 0, unpacking: false });
+  const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+  r.tool("estimate_price", "Estimating a price");
+  r.say(`A ${bedrooms}-bedroom move of about ${miles.toLocaleString("en-US")} miles usually runs **${usd(e.total.low)} to ${usd(e.total.high)}** including the service fee, for roughly ${e.cubicFeet.toLocaleString("en-US")} ft³. Packing and storage add to that. For exact prices, give me the ZIP codes and date and I'll pull instant quotes from verified movers.`);
+  if (ctx.role === "shipper") r.reply("Get exact prices", "I want to move", "primary");
+  return r.done();
+}
+
+function faq(query: string, role: ViewerRole): ScriptReply | null {
+  const hits = searchFaq(query, role);
+  if (!hits.length) return null;
   const r = new Reply("faq").tool("search_help", "Checking the help center");
   r.say(hits[0]!.answer);
   return r.done();
@@ -890,7 +948,7 @@ async function handleIntent(ctx: ScriptContext, intent: Intent): Promise<ScriptR
     case "help":
       return helpFor(ctx.role);
     case "faq":
-      return faq(intent.query);
+      return faq(intent.query, ctx.role);
     case "create_move":
       return prepareMove(ctx, { ...intent.slots });
     case "draft_load":
@@ -921,5 +979,9 @@ async function handleIntent(ctx: ScriptContext, intent: Intent): Promise<ScriptR
       return tripUpdate(ctx, intent.publicId, intent.step);
     case "share_location":
       return shareLocation(ctx);
+    case "tour":
+      return tour(ctx);
+    case "move_estimate":
+      return moveEstimate(ctx, intent.bedrooms, intent.miles);
   }
 }

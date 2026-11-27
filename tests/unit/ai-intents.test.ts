@@ -252,3 +252,32 @@ describe("slotUpdates", () => {
     expect(slotUpdates("assign_driver", "Maria Lopez", now)).toEqual({ driver: "Maria Lopez" });
   });
 });
+
+describe("built-in panel suggestions are handled by scripts", () => {
+  it.each([
+    ["shipper", "How are my loads doing?", "load_status"],
+    ["shipper", "I need to ship my car from Dallas to Denver", "draft_load"],
+    ["shipper", "What fees does AllShip charge?", "faq"],
+    ["shipper", "Show me around", "tour"],
+    ["shipper", "Compare the bids on AS-DEM3BD and tell me which one you'd pick.", "show_bids"],
+    ["shipper", "When will AS-DEM3BD arrive?", "load_status"],
+    ["shipper", "How does escrow work?", "faq"],
+    ["shipper", "Roughly what does it cost to move a 2-bedroom apartment 900 miles?", "move_estimate"],
+    ["driver", "What do I need to do at pickup for AS-DEM6AS?", "trip_update"],
+    ["driver", "What's my next stop?", "next_pickup"],
+    ["driver", "How do I confirm a delivery?", "trip_update"],
+    ["driver", "Show me around", "tour"],
+    ["owner", "Draft a bid on AS-DEM3BD", "place_bid"],
+    ["owner", "Is AS-DEM3BD a good fit for us?", "place_bid"],
+    ["owner", "Find more loads like this one", "find_loads"],
+    ["owner", "Find car loads from Texas", "find_loads"],
+    ["owner", "Which upcoming trips still need a driver assigned?", "assign_driver"],
+    ["owner", "When do I get paid for a load?", "faq"],
+  ] as const)("%s: %s", (role, text, kind) => {
+    expect(parseIntent(text, role, now)?.kind).toBe(kind);
+  });
+
+  it("reads bedrooms and miles for an estimate", () => {
+    expect(parseIntent("Roughly what does it cost to move a 2-bedroom apartment 900 miles?", "shipper", now)).toEqual({ kind: "move_estimate", bedrooms: 2, miles: 900 });
+  });
+});

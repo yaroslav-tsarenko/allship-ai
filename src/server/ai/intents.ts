@@ -31,7 +31,9 @@ export type Intent =
   | { kind: "find_driver" }
   | { kind: "next_pickup" }
   | { kind: "trip_update"; publicId?: string; step: TripStep }
-  | { kind: "share_location" };
+  | { kind: "share_location" }
+  | { kind: "tour" }
+  | { kind: "move_estimate"; bedrooms?: number; miles?: number };
 
 export type IntentKind = Intent["kind"];
 
@@ -298,6 +300,7 @@ export function parseIntent(raw: string, role: ViewerRole, now = new Date()): In
 
   const publicId = extractPublicId(raw);
   const staff = role === "owner" || role === "dispatcher";
+  if (has(t, /\b(show me around|give me a tour|take a tour|tour|walk me through (the app|the dashboard|it)|getting started|how do i use (this|the app|allship|the dashboard))\b/)) return { kind: "tour" };
 
   if (role === "shipper") {
     const intent = shipperIntent(raw, t, publicId, now);
@@ -325,13 +328,17 @@ function shipperIntent(raw: string, t: string, publicId: string | undefined, now
   if (has(t, /\b(find|show|rank|recommend|compare|suggest|best|top|which)\b.*\b(carriers?|movers?|companies|company|trucks?)\b|\b(carriers?|movers?)\s+for\b/) && !has(t, /\bbedrooms?\b/)) {
     return { kind: "find_carriers", publicId };
   }
-  if (has(t, /\b(bids|offers|quotes|bid)\b/) && has(t, /\b(show|see|list|any|my|got|have|received|view|check|how many|new|what)\b|^(bids|offers|quotes)\b/)) return { kind: "show_bids", publicId };
+  if (has(t, /\b(bids|offers|quotes|bid)\b/) && has(t, /\b(show|see|list|any|my|got|have|received|view|check|how many|new|what|compare|which|pick|best)\b|^(bids|offers|quotes)\b/)) return { kind: "show_bids", publicId };
   if (has(t, /\b(status|where(?:s|\s+is|\s+are)?|track|tracking|eta|update on|updates? (on|about|for)|progress|happening with|news (on|about))\b/) && (publicId || has(t, /\b(my|the|this|our)\s+(load|loads|shipment|move|moving|delivery|car|order|truck|driver|stuff|things|furniture|items|movers?)\b/))) return { kind: "load_status", publicId };
-  if (has(t, /\b(how|hows)\b.*\b(my|the|our)\s+(load|shipment|move|moving|delivery|order|car|stuff|movers?|job)\b.*\b(going|doing|coming|looking)\b|^(any )?(news|updates?)\??$|\bany (news|updates?)\b|\bis (it|my \w+) (there|delivered|on the way|coming)\b|\bwhen (will|does) (it|my \w+) (arrive|get there|come|be delivered)\b/)) return { kind: "load_status", publicId };
+  if (has(t, /\b(how|hows)\b.*\b(my|the|our)\s+(load|shipment|move|moving|delivery|order|car|stuff|movers?|job)\b.*\b(going|doing|coming|looking)\b|^(any )?(news|updates?)\??$|\bany (news|updates?)\b|\bis (it|my \w+) (there|delivered|on the way|coming)\b|\bwhen (will|does|is)\b.*\b(arrive|arriving|get there|come|be delivered|delivered|show up|pick(ed)? up)\b/) || has(t, /\b(how|hows)\b.*\b(my|our)\s+(loads|shipments|moves|orders)\b.*\b(going|doing|coming|looking)\b/)) return { kind: "load_status", publicId };
   if (has(t, /\b(my|list|show)\s+(active\s+)?(loads|shipments|moves|orders)\b/)) return { kind: "my_loads" };
 
   const bedrooms = extractBedrooms(raw);
   const route = extractRoute(raw);
+  if (has(t, /\b(cost|costs|how much|price|prices|pricing|estimate|ballpark|roughly|quote)\b/) && !(route.from && route.to) && (bedrooms || has(t, /\b(move|moving|movers?)\b/))) {
+    const miles = raw.toLowerCase().replace(/,(?=\d{3})/g, "").match(/\b(\d{1,4})\s*(?:miles?|mi)\b/)?.[1];
+    return { kind: "move_estimate", bedrooms, miles: miles ? Number(miles) : undefined };
+  }
   const moveWords = has(t, /\b(move|moving|relocate|relocating|movers?)\b/);
   const vehicleOrFreight = extractCategories(raw).filter((c) => c !== "long_distance_moving" && c !== "local_moving" && c !== "office_moving");
   if ((moveWords || bedrooms) && !vehicleOrFreight.length && (bedrooms || route.from || route.to || has(t, /\b(apartment|house|home|condo|townhouse|studio)\b|\b(want|need|planning|plan|wanna|would like|help me|book|quote|price)\b/))) {
@@ -352,6 +359,7 @@ function carrierIntent(raw: string, t: string, publicId: string | undefined, now
     return { kind: "assign_driver", slots: compact({ publicId, driver: driver && !/^(driver|someone|anyone)$/i.test(driver) ? driver : undefined }) };
   }
   if (has(t, /\b(available|free|idle|who can|which)\b.*\bdrivers?\b|\bdrivers?\b.*\b(available|free|idle)\b|^(my )?drivers\??$|\bfind (a |an )?drivers?\b|\blist (my )?drivers\b/)) return { kind: "find_driver" };
+  if (publicId && has(t, /\b(good fit|worth it|should we|fit for us|take it|profitable)\b/)) return { kind: "place_bid", slots: { publicId } };
   const amount = extractAmount(raw);
   if (has(t, /\b(bid|offer|quote)\b/) && (publicId || amount) && !has(t, /\b(my|list|show)\s+(bids|offers)\b/)) {
     const dates = extractDates(raw, now);
@@ -369,8 +377,8 @@ function carrierIntent(raw: string, t: string, publicId: string | undefined, now
 }
 
 function driverIntent(t: string, publicId: string | undefined): Intent | null {
-  if (has(t, /\b(picked up|pick up done|loaded|got the (load|shipment)|at pickup)\b/) && !has(t, /\b(next|when|where)\b/)) return { kind: "trip_update", publicId, step: "picked_up" };
-  if (has(t, /\b(delivered|dropped off|drop off done|unloaded|done delivering)\b/)) return { kind: "trip_update", publicId, step: "delivered" };
+  if (has(t, /\b(picked up|pick up done|loaded|got the (load|shipment)|at (the )?pickup|confirm (a |the )?pickup)\b/) && !has(t, /\b(next|when|where)\b/)) return { kind: "trip_update", publicId, step: "picked_up" };
+  if (has(t, /\b(delivered|dropped off|drop off done|unloaded|done delivering|confirm (a |the )?delivery|at delivery|at (the )?drop ?off|proof of delivery|pod)\b/)) return { kind: "trip_update", publicId, step: "delivered" };
   if (has(t, /\b(start|starting|begin|heading|on my way|leaving)\b.*\b(trip|pickup|route)?\b/) && has(t, /\b(start|starting|begin)\s+(the\s+|my\s+)?trip\b|\b(heading|on my way) to pickup\b|\bon my way\b/)) return { kind: "trip_update", publicId, step: "start" };
   if (has(t, /\b(location|gps|share|sharing|tracking)\b/)) return { kind: "share_location" };
   if (has(t, /\b(next|upcoming|todays|today)\b.*\b(pickup|trip|job|load|stop)\b|\bwhere (do i|am i) (go|going|headed)\b|\bmy (trip|trips|pickup|job)\b|\bwhats next\b/)) return { kind: "next_pickup" };
