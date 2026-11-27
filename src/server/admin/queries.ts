@@ -34,7 +34,7 @@ export async function getOverviewStats() {
       (select count(*)::int from ${carrierProfile} where ${carrierProfile.fmcsaStatus} in ('pending', 'manual_review')) as pending,
       (select count(*)::int from ${load}) as loads,
       (select count(*)::int from ${load} where ${load.status} = 'open') as open_loads,
-      (select count(*)::int from ${bid} where ${bid.createdAt} >= ${startOfDay}) as bids_today,
+      (select count(*)::int from ${bid} where ${bid.createdAt} >= ${startOfDay.toISOString()}::timestamptz) as bids_today,
       (select coalesce(sum(${ledgerEntry.amountCents}), 0)::int from ${ledgerEntry} where ${ledgerEntry.account} = 'escrow') as escrow,
       (select count(*)::int from ${lead} where ${lead.status} = 'new') as new_leads,
       (select count(*)::int from ${dispute} where ${dispute.status} = 'open') as open_disputes
