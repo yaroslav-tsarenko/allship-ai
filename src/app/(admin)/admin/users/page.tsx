@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { CreateUserDialog } from "@/features/admin/create-user-dialog";
-import { DataTable, EmptyRow, Mono, Td, Th, Toolbar, Tr } from "@/features/admin/data-table";
+import { DataTable, EmptyRow, Mono, RowLink, Td, Th, Toolbar, Tr } from "@/features/admin/data-table";
 import { FilterChips } from "@/features/admin/filter-chips";
 import { formatDate, hrefWith, oneOf, pageParam, param, type SearchParams } from "@/features/admin/format";
 import { Pagination } from "@/features/admin/pagination";
@@ -58,9 +58,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </thead>
         <tbody>
           {data.rows.map((u) => (
-            <Tr key={u.id}>
+            <Tr key={u.id} interactive>
               <Td className="max-w-[280px]">
-                <span className="block truncate text-on-surface">{u.name}</span>
+                <RowLink href={`/admin/users/${encodeURIComponent(u.id)}`} className="block truncate font-normal">
+                  {u.name}
+                </RowLink>
                 <span className="block truncate text-body-sm text-on-surface-variant">{u.email}</span>
               </Td>
               <Td className="capitalize">{u.accountType}</Td>

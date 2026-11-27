@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, EmptyRow, Mono, Td, Th, Toolbar, Tr } from "@/features/admin/data-table";
 import { Panel } from "@/features/admin/detail";
@@ -36,7 +38,15 @@ export default async function EmailsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title="Emails" description="Follow-up sequences, what went out, and who opted out. The cron sends between 8 a.m. and 8 p.m. in the recipient's time zone." />
+      <PageHeader
+        title="Emails"
+        description="Follow-up sequences, what went out, and who opted out. The cron sends between 8 a.m. and 8 p.m. in the recipient's time zone."
+        actions={
+          <Button asChild variant="outlined">
+            <Link href="/admin/emails/broadcasts">Broadcasts</Link>
+          </Button>
+        }
+      />
 
       <DataTable label="Sequence funnels" minWidth={960}>
         <thead>
@@ -159,7 +169,7 @@ export default async function EmailsPage({ searchParams }: { searchParams: Promi
                       {s.status === "skipped" ? `Skipped: ${humanize(s.subject).toLowerCase()}` : s.subject}
                     </p>
                     <p className="truncate text-body-sm text-on-surface-variant">
-                      {s.email} · {sequences[s.sequence as SequenceId]?.label ?? s.sequence}, step {s.step + 1}
+                      {s.email} · {sequences[s.sequence as SequenceId] ? `${sequences[s.sequence as SequenceId].label}, step ${s.step + 1}` : humanize(s.sequence)}
                       {s.error ? ` · ${s.error}` : ""}
                     </p>
                   </div>

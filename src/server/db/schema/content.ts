@@ -196,3 +196,49 @@ export const emailOptOut = pgTable(
   },
   (t) => [primaryKey({ columns: [t.email, t.sequence] })],
 );
+
+export const emailBroadcast = pgTable(
+  "email_broadcast",
+  {
+    id: id(),
+    subject: text().notNull(),
+    preheader: text(),
+    body: text().notNull(),
+    ctaLabel: text(),
+    ctaUrl: text(),
+    audience: text().$type<"all" | "shippers" | "carriers" | "newsletter" | "custom">().notNull(),
+    status: text().$type<"sending" | "completed" | "cancelled">().notNull().default("sending"),
+    total: integer().notNull().default(0),
+    excluded: jsonb().$type<Record<string, number>>().notNull().default({}),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    completedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("email_broadcast_created_idx").on(t.createdAt), index("email_broadcast_status_idx").on(t.status)],
+);
+
+export const emailBroadcastRecipient = pgTable(
+  "email_broadcast_recipient",
+  {
+    id: id(),
+    broadcastId: uuid()
+      .notNull()
+      .references(() => emailBroadcast.id, { onDelete: "cascade" }),
+    email: text().notNull(),
+    userId: text().references(() => user.id, { onDelete: "set null" }),
+    firstName: text(),
+    status: text().$type<"queued" | "sending" | "sent" | "skipped" | "failed">().notNull().default("queued"),
+    attempts: integer().notNull().default(0),
+    error: text(),
+    claimedAt: timestamp({ withTimezone: true }),
+    sentAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("email_broadcast_recipient_uq").on(t.broadcastId, t.email),
+    index("email_broadcast_recipient_queue_idx").on(t.status, t.createdAt),
+    index("email_broadcast_recipient_sent_idx").on(t.sentAt),
+  ],
+);

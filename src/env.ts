@@ -21,6 +21,8 @@ export const env = createEnv({
     PAYMENTS_MODE: z.enum(["stripe", "simulated"]).optional(),
     RESEND_WEBHOOK_SECRET: optional,
     EMAIL_FROM: z.string().default("AllShip AI <no-reply@allship.ai>"),
+    BROADCAST_DAILY_CAP: z.coerce.number().int().min(0).max(100000).default(1500),
+    BROADCAST_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(40),
     TURNSTILE_SECRET_KEY: optional,
     STRIPE_SECRET_KEY: optional,
     ADMIN_REQUIRE_2FA: z.enum(["true", "false"]).default("true"),
