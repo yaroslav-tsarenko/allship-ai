@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #04060c; }
+  body { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #fff; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #04060c; }
+  .abs { position: absolute; }
+  .glow { position: absolute; border-radius: 50%; filter: blur(120px); will-change: transform; }
+  .word { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; letter-spacing: -0.02em; text-shadow: 0 0 40px rgba(120,170,255,.45); }
+  .word.big { font-size: 112px; font-weight: 700; letter-spacing: -0.04em; }
+  .word.mid { font-size: 76px; }
+  .word.sm { font-size: 44px; font-weight: 500; color: #c8d6f0; letter-spacing: 0; }
+  .scene3d { position: absolute; inset: 0; perspective: 1600px; perspective-origin: 50% 46%; }
+  .phone { position: absolute; left: 50%; top: 50%; width: 600px; height: 1298px; margin-left: -300px; margin-top: -560px; border-radius: 76px; padding: 16px; background: linear-gradient(145deg, #3a4560, #10141f 40%, #222b40 70%, #5a6a90); box-shadow: 0 60px 140px rgba(0,0,0,.65), 0 0 0 2px rgba(255,255,255,.08) inset, 0 0 120px rgba(40,110,255,.25); transform-style: preserve-3d; }
+  .phone .screen { position: relative; width: 100%; height: 100%; border-radius: 62px; overflow: hidden; background: #fff; }
+  .phone .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+  .phone .shine { position: absolute; inset: 16px; border-radius: 62px; background: linear-gradient(115deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,0) 32%, rgba(255,255,255,0) 70%, rgba(255,255,255,.08) 100%); pointer-events: none; }
+  .phone .island { position: absolute; top: 34px; left: 50%; width: 150px; height: 42px; margin-left: -75px; border-radius: 30px; background: #000; z-index: 3; }
+  .card3d { position: absolute; left: 50%; top: 50%; width: 390px; height: 844px; margin-left: -195px; margin-top: -422px; border-radius: 40px; overflow: hidden; background: #fff; box-shadow: 0 0 80px rgba(60,130,255,.35); backface-visibility: hidden; }
+  .card3d img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+  .pill { position: absolute; left: 50%; top: 50%; width: 760px; height: 190px; margin-left: -380px; margin-top: -95px; border-radius: 999px; border: 2px solid rgba(255,255,255,.35); background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.02)); box-shadow: inset 0 0 40px rgba(255,255,255,.08), 0 0 60px rgba(60,130,255,.25); backdrop-filter: blur(8px); display: grid; place-items: center; font-size: 104px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .tick { position: absolute; left: 50%; width: 220px; height: 220px; margin-left: -110px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #4fd389, #1e9a55); box-shadow: 0 0 90px rgba(60,220,130,.55); display: grid; place-items: center; }
+  .tick svg { width: 120px; height: 120px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+  .cta { position: absolute; left: 50%; width: 700px; margin-left: -350px; height: 140px; border-radius: 999px; background: #fff; color: #0b1630; display: grid; place-items: center; font-size: 46px; font-weight: 700; box-shadow: 0 0 80px rgba(120,170,255,.55); }
+  #grain { position: absolute; inset: 0; opacity: .07; mix-blend-mode: overlay; pointer-events: none; }
+  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,.65) 100%); pointer-events: none; }
+  #flash { position: absolute; inset: 0; background: #cfe0ff; opacity: 0; pointer-events: none; mix-blend-mode: screen; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="stage">
+  <div id="g1" class="glow" style="width:900px;height:900px;background:#1a5fd6"></div>
+  <div id="g2" class="glow" style="width:700px;height:700px;background:#3d8bff"></div>
+  <div id="g3" class="glow" style="width:600px;height:600px;background:#0c2f8a"></div>
+
+  <div id="w0a" class="word big" style="top:820px">Moving?</div>
+  <div id="w0b" class="word mid" style="top:960px;color:#9cc2ff">Made simple.</div>
+
+  <div id="tunnel" class="scene3d" style="z-index:1"><div id="world" class="abs" style="inset:0;transform-style:preserve-3d"></div></div>
+  <div id="w3a" class="word big" style="top:860px;font-size:96px;z-index:10;transform:translateZ(0)">See real prices.</div>
+
+  <canvas id="gl" class="abs" width="1080" height="1920" style="left:0;top:0;width:1080px;height:1920px;opacity:0"></canvas>
+  <div id="shots" style="display:none">
+    <img id="i1" src="screens/01-typing-dropdown.png" />
+    <img id="i2" src="screens/02-route-filled.png" />
+    <img id="i3" src="screens/03-home.png" />
+    <img id="i4" src="screens/04b-results-blurred.png" />
+    <img id="i5" src="screens/05-results-prices.png" />
+    <img id="i6" src="screens/06-contact.png" />
+    <img id="i7" src="screens/08-accept.png" />
+    <img id="i8" src="screens/10-booked.png" />
+  </div>
+  <div id="cap" class="word mid" style="top:150px"></div>
+  <div id="sub" class="word sm" style="top:250px"></div>
+
+  <svg id="streaks" class="abs" style="left:0;top:560px;width:1080px;height:800px" viewBox="0 0 1080 800">
+    <defs>
+      <linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="#1a5fd6" stop-opacity="0" /><stop offset=".5" stop-color="#9cc8ff" /><stop offset="1" stop-color="#ffffff" stop-opacity="0" /></linearGradient>
+    </defs>
+    <g id="sgrp" fill="none" stroke="url(#sg)" stroke-linecap="round"></g>
+  </svg>
+  <div id="pill" class="pill">0%</div>
+  <div id="pillLabel" class="word sm" style="top:1120px">Booking your move</div>
+
+  <div id="tick" class="tick" style="top:640px"><svg viewBox="0 0 24 24"><path id="tickp" d="M5 12.5l4.5 4.5L19 7.5" stroke-dasharray="24" stroke-dashoffset="24" /></svg></div>
+  <div id="w7a" class="word big" style="top:920px">Booked.</div>
+  <div id="w7b" class="word sm" style="top:1070px">Pay the mover on delivery.</div>
+
+  <img id="logo" class="abs" src="../../public/brand/logo-dark.svg" style="left:50%;width:520px;margin-left:-260px;top:700px" alt="" />
+  <div id="w8a" class="word mid" style="top:880px">Compare movers.<br /><span style="color:#9cc2ff">Book in minutes.</span></div>
+  <div id="cta" class="cta" style="top:1250px">allship.ai/moving</div>
+
+  <canvas id="grain" width="540" height="960"></canvas>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+</div>
+
+<script>
+  const B = 60 / 114.5;
+  const OFFSET = 0.145;
+  const OLD = [0, 2, 4, 6, 8, 12, 20, 22, 24, 26, 28, 32, 36, 37, 38, 39, 42];
+  const NEW = [0, 1, 2, 3, 4, 5, 7, 8, 9, 9.5, 10, 12, 13.5, 14, 14.5, 15, 17.5];
+  const remap = (n) => { for (let i = 1; i < OLD.length; i++) if (n <= OLD[i]) return NEW[i - 1] + ((n - OLD[i - 1]) / (OLD[i] - OLD[i - 1])) * (NEW[i] - NEW[i - 1]); return NEW[NEW.length - 1] + (n - 42) / 2; };
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  const p = (t, a, b) => clamp((t - a) / (b - a));
+  const io = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const out = (x) => 1 - Math.pow(1 - x, 4);
+  const mix = (a, b, x) => a + (b - a) * x;
+  const beat = (n) => OFFSET + remap(n) * B;
+  const beatsSince = (t) => { const k = Math.floor((t - OFFSET) / B); return k < 0 ? 9 : t - (OFFSET + k * B); };
+  const span = (t, a, b, fi, fo) => Math.min(p(t, a, a + fi), 1 - p(t, b - fo, b));
+
+  const reveal = (el, t, a, b, { fi = 0.22, fo = 0.14, rise = 40 } = {}) => {
+    const x = out(p(t, a, a + fi));
+    const o = span(t, a, b, fi, fo);
+    const gone = p(t, b - fo, b);
+    el.style.opacity = o;
+    el.style.filter = `blur(${mix(24, 0, x) + gone * 18}px)`;
+    el.style.transform = `translateY(${mix(rise, 0, x) - gone * 20}px) scale(${mix(1.08, 1, x)})`;
+  };
+
+  const screens = ["03-home", "05-results-prices", "06-contact", "02-route-filled", "04b-results-blurred", "08-accept", "10-booked", "01-typing-dropdown", "05b-results-scrolled", "06-contact", "03-home", "05-results-prices"];
+  const cards = [];
+  screens.forEach((s, i) => {
+    const d = document.createElement("div");
+    d.className = "card3d";
+    d.innerHTML = `<img src="screens/${s}.png">`;
+    const side = i % 4;
+    const z = -600 - Math.floor(i / 4) * 900 - side * 220;
+    const pose = [
+      `translate3d(-470px, 0px, ${z}px) rotateY(68deg)`,
+      `translate3d(470px, 0px, ${z}px) rotateY(-68deg)`,
+      `translate3d(0px, -700px, ${z}px) rotateX(-70deg) rotateZ(90deg)`,
+      `translate3d(0px, 700px, ${z}px) rotateX(70deg) rotateZ(-90deg)`,
+    ][side];
+    d.dataset.pose = pose;
+    d.dataset.z = z;
+    $("world").appendChild(d);
+    cards.push(d);
+  });
+
+  const streaks = [];
+  for (let i = 0; i < 9; i++) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const y = 300 + i * 26;
+    path.setAttribute("d", `M -200 ${y + 260} C 200 ${y + 120}, 600 ${y - 160 + i * 6}, 1300 ${y - 60}`);
+    path.setAttribute("stroke-width", String(10 - i * 0.8));
+    path.setAttribute("stroke-dasharray", "900 1400");
+    $("sgrp").appendChild(path);
+    streaks.push(path);
+  }
+
+  const grain = $("grain").getContext("2d");
+  const grainImg = grain.createImageData(540, 960);
+  let seed = 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const drawGrain = (f) => {
+    seed = 1 + (f % 997) * 7919;
+    for (let i = 0; i < grainImg.data.length; i += 4) { const v = rnd() * 255; grainImg.data[i] = grainImg.data[i + 1] = grainImg.data[i + 2] = v; grainImg.data[i + 3] = 255; }
+    grain.putImageData(grainImg, 0, 0);
+  };
+
+  const phoneScenes = [
+    { a: beat(4), b: beat(12) },
+    { a: beat(20), b: beat(28) },
+    { a: beat(32), b: beat(36) },
+  ];
+  const timeline = [
+    ["i1", beat(4), beat(6)], ["i2", beat(6), beat(8)], ["i3", beat(8), beat(12)],
+    ["i4", beat(20), beat(22)], ["i5", beat(22), beat(24)], ["i6", beat(24), beat(26)], ["i7", beat(26), beat(28)],
+    ["i8", beat(32), beat(36.01)],
+  ];
+  const captions = [
+    [beat(4), beat(8), "Two ZIP codes.", "Start typing, we fill the rest"],
+    [beat(8), beat(12), "One tap.", "Pick your home size and date"],
+    [beat(20), beat(24), "Real prices.", "Itemized, side by side"],
+    [beat(24), beat(28), "Reserve online.", "The rest is paid on delivery"],
+  ];
+
+  function seek(t) {
+    window.__lastT = t;
+    const f = Math.round(t * 30);
+    drawGrain(f);
+    let pulse = 0;
+    pulse = Math.exp(-beatsSince(t) * 7);
+
+    $("g1").style.transform = `translate(${mix(-200, 300, (Math.sin(t * 0.5) + 1) / 2)}px, ${mix(300, 1100, (Math.cos(t * 0.37) + 1) / 2)}px) scale(${1 + pulse * 0.12})`;
+    $("g2").style.transform = `translate(${mix(500, 50, (Math.sin(t * 0.43 + 1) + 1) / 2)}px, ${mix(900, 200, (Math.sin(t * 0.31) + 1) / 2)}px)`;
+    $("g3").style.transform = `translate(${mix(200, 600, (Math.cos(t * 0.29) + 1) / 2)}px, ${mix(1300, 600, (Math.cos(t * 0.41 + 2) + 1) / 2)}px)`;
+    const glowLevel = 0.55 + pulse * 0.35;
+    ["g1", "g2", "g3"].forEach((g, i) => ($(g).style.opacity = glowLevel * [1, 0.8, 0.9][i]));
+
+    reveal($("w0a"), t, OFFSET, beat(4) + 0.1, { fi: 0.28 });
+    reveal($("w0b"), t, beat(2), beat(4) + 0.1, { fi: 0.22 });
+
+    const tun = span(t, beat(12), beat(20), 0.12, 0.12);
+    $("tunnel").style.opacity = tun;
+    const dz = mix(0, 2900, io(p(t, beat(12), beat(20))));
+    $("world").style.transform = `translateZ(${dz}px) rotateZ(${mix(-4, 4, p(t, beat(12), beat(20)))}deg)`;
+    cards.forEach((c) => { const z = Number(c.dataset.z) + dz; c.style.transform = c.dataset.pose; c.style.opacity = clamp(mix(0, 1, (z + 3400) / 1800)) * clamp((800 - z) / 500); });
+    reveal($("w3a"), t, beat(14), beat(20), { fi: 0.25, fo: 0.15 });
+
+    let phOp = 0, ry = 0, rx = 0, sc = 1, ty = 0;
+    phoneScenes.forEach(({ a, b }, k) => {
+      const o = span(t, a, b, 0.14, 0.12);
+      if (o > 0) {
+        phOp = o;
+        const x = p(t, a, b);
+        const enter = out(p(t, a, a + 0.38));
+        ry = mix(k % 2 ? -62 : 62, 0, enter) + mix(k % 2 ? -16 : 16, k % 2 ? 16 : -16, io(x));
+        rx = mix(24, 7, enter) + Math.sin(x * Math.PI) * 3;
+        sc = mix(0.78, 1, enter) + x * 0.05 + pulse * 0.035;
+        ty = mix(260, 40, enter);
+      }
+    });
+    const layers = [];
+    timeline.forEach(([id, a, b], i) => {
+      const prev = i > 0 && timeline[i - 1][2] === a;
+      const o = prev ? Math.min(p(t, a, a + 0.09), 1 - p(t, b, b + 0.09)) : t >= a - 0.2 && t < b + 0.09 ? 1 - p(t, b, b + 0.09) : 0;
+      layers.push({ id, opacity: o, scale: mix(1.08, 1, out(p(t, a, a + 0.22))), blur: id === "i4" ? mix(0, 6, p(t, a + 0.3, b)) : 0 });
+    });
+
+    let capText = "", subText = "", capOp = 0, capA = 0;
+    captions.forEach(([a, b, c, s]) => { const o = span(t, a, b, 0.12, 0.1); if (o > 0) { capText = c; subText = s; capOp = o; capA = a; } });
+    $("cap").textContent = capText; $("sub").textContent = subText;
+    const cx = out(p(t, capA, capA + 0.22));
+    $("cap").style.opacity = capOp; $("cap").style.filter = `blur(${mix(18, 0, cx)}px)`; $("cap").style.transform = `translateY(${mix(24, 0, cx)}px)`;
+    $("sub").style.opacity = capOp * out(p(t, capA + 0.06, capA + 0.28)); $("sub").style.transform = `translateY(${mix(20, 0, out(p(t, capA + 0.06, capA + 0.3)))}px)`;
+
+    const pl = span(t, beat(28), beat(32), 0.1, 0.1);
+    const pct = Math.round(100 * io(p(t, beat(28) + 0.04, beat(31.2))));
+    $("pill").style.opacity = pl; $("pillLabel").style.opacity = pl * 0.9;
+    $("pill").textContent = `${pct}%`;
+    $("pill").style.transform = `scale(${mix(0.85, 1, out(p(t, beat(28), beat(29)))) + (pct === 100 ? 0.03 * Math.exp(-(t - beat(31.2)) * 10) : 0)})`;
+    $("pill").style.filter = `blur(${mix(16, 0, out(p(t, beat(28), beat(29))))}px)`;
+    $("streaks").style.opacity = pl * clamp(pct / 30);
+    streaks.forEach((s, i) => s.setAttribute("stroke-dashoffset", String(2300 - ((t * (700 + i * 90) + i * 230) % 2300))));
+
+    const bk = span(t, beat(32), beat(36), 0.25, 0.3);
+    const tx = out(p(t, beat(32), beat(33)));
+    $("tick").style.opacity = 0;
+    $("w7a").style.opacity = 0; $("w7b").style.opacity = 0;
+    if (t >= beat(32) && t < beat(36)) phOp = 0;
+    window.renderPhone?.({ opacity: phOp, rx, ry, rz: pulse * 1.2 * (Math.floor((t - OFFSET) / B) % 2 ? 1 : -1), scale: sc, ty: ty - pulse * 14, layers });
+    const tickWin = span(t, beat(32), beat(36), 0.08, 0.12);
+    $("tick").style.opacity = tickWin; $("tick").style.transform = `scale(${mix(0.4, 1, tx) * (1 + 0.06 * Math.exp(-(t - beat(32)) * 7))})`;
+    $("tickp").style.strokeDashoffset = mix(24, 0, out(p(t, beat(32) + 0.04, beat(33))));
+    reveal($("w7a"), t, beat(32) + 0.06, beat(36), { fi: 0.22 });
+    reveal($("w7b"), t, beat(33), beat(36), { fi: 0.22 });
+
+    reveal($("logo"), t, beat(36) + 0.03, 99, { fi: 0.35, rise: 20 });
+    reveal($("w8a"), t, beat(37), 99, { fi: 0.28 });
+    const cta = out(p(t, beat(38), beat(39)));
+    $("cta").style.opacity = cta; $("cta").style.transform = `scale(${mix(0.85, 1, cta) * (t > beat(39) ? 1 + 0.02 * Math.sin((t - beat(39)) * Math.PI * 2 / (B * 2)) : 1)})`;
+
+    let fl = 0;
+    fl = Math.exp(-beatsSince(t) * 18) * 0.12;
+    [4, 12, 20, 28, 32, 36].forEach((n) => { if (t >= beat(n)) fl = Math.max(fl, Math.exp(-(t - beat(n)) * 16) * 0.22); });
+    $("flash").style.opacity = fl;
+  }
+  window.seek = seek;
+  window.DURATION = beat(42);
+  seek(Number(new URLSearchParams(location.search).get("t") ?? 0));
+</script>
+<script type="module" src="./phone3d.js"></script>
+</body>
+</html>

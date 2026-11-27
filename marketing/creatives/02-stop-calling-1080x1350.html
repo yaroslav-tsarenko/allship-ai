@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .ad { width: 1080px; height: 1350px; background: #0d1830; color: #fff; padding: 72px; }
+  .bg { position: absolute; inset: 0; background: url(../../public/images/boxes-sorting.jpg) center/cover; opacity: .22; filter: saturate(.6); }
+  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(13,24,48,.55) 0%, rgba(13,24,48,.92) 55%, #0d1830 100%); }
+  .inner { position: relative; height: 100%; display: flex; flex-direction: column; }
+  h1 { font-size: 96px; line-height: 1; letter-spacing: -0.04em; font-weight: 800; margin-top: 60px; }
+  h1 s { text-decoration-thickness: 9px; text-decoration-color: #ff5a4f; color: #c9d4e8; }
+  .calls { margin-top: 44px; display: flex; flex-direction: column; gap: 14px; }
+  .call { display: flex; align-items: center; gap: 18px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 18px 24px; font-size: 26px; color: #c9d4e8; }
+  .call .ic { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,90,79,.18); display: grid; place-items: center; }
+  .call .ic svg { width: 24px; height: 24px; fill: #ff7b72; }
+  .call .tag { margin-left: auto; font-size: 20px; color: #ff9a92; font-weight: 600; }
+  .turn { margin-top: 56px; font-size: 64px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 800; }
+  .turn .blue { color: #6fa8ff; }
+  .checks { margin-top: 38px; color: #e3ebfa; flex-direction: column; gap: 18px; }
+  .checks span { font-size: 30px; }
+  .checks svg { width: 34px; height: 34px; }
+  .logo { align-self: flex-start; width: auto; }
+  .foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+  .url { font-size: 26px; font-weight: 650; color: #c9d4e8; }
+</style>
+</head>
+<body>
+<div class="ad">
+  <div class="bg"></div><div class="shade"></div>
+  <div class="inner">
+    <img class="logo" src="../../public/brand/logo-dark.svg" alt="AllShip AI" />
+    <h1><s>Call 10 movers</s><br />for a quote?</h1>
+    <div class="calls">
+      <div class="call"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“We’ll call you back with a price”<span class="tag">never did</span></div>
+      <div class="call"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“It depends, we need an in-home survey”<span class="tag">3 days</span></div>
+      <div class="call"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“The price went up on moving day”<span class="tag">+$1,200</span></div>
+    </div>
+    <p class="turn">Enter 2 ZIP codes.<br /><span class="blue">See real prices now.</span></p>
+    <div class="checks">
+      <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f8f55"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>Itemized prices from movers</span>
+      <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f8f55"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>FMCSA status on every mover</span>
+      <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f8f55"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>Book online, pay the mover on delivery</span>
+    </div>
+    <div class="foot">
+      <span class="cta">Compare movers <svg viewBox="0 0 24 24"><path d="M13.2 5.3 19.9 12l-6.7 6.7-1.4-1.4 4.3-4.3H4v-2h12.1l-4.3-4.3z"/></svg></span>
+      <span class="url">allship.ai/moving</span>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .ad { width: 1080px; height: 1920px; background: #0d1830; color: #fff; }
+  .bg { position: absolute; inset: 0; background: url(../../public/images/box-truck-side.jpg) center/cover; }
+  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(9,18,38,.92) 0%, rgba(9,18,38,.78) 30%, rgba(9,18,38,.45) 46%, rgba(9,18,38,.6) 56%, rgba(9,18,38,.96) 74%, #091226 100%); }
+  .top { position: absolute; top: 150px; left: 80px; right: 80px; }
+  h1 { font-size: 112px; line-height: .98; letter-spacing: -0.045em; font-weight: 800; margin-top: 54px; }
+  h1 .blue { color: #7db1ff; }
+  .card { position: absolute; left: 80px; right: 80px; top: 900px; color: #0f1b2d; }
+  .card .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 18px; }
+  .card .head b { font-size: 30px; }
+  .card .head span { font-size: 20px; color: #66758c; }
+  .reserve { margin-top: 22px; display: flex; align-items: center; justify-content: space-between; background: #1a73da; color: #fff; border-radius: 18px; padding: 22px 26px; }
+  .reserve .l { font-size: 22px; opacity: .9; }
+  .reserve .r { font-size: 34px; font-weight: 750; }
+  .bottom { position: absolute; left: 80px; right: 80px; bottom: 170px; text-align: center; }
+  .bottom .line { font-size: 38px; font-weight: 650; color: #e3ebfa; margin-bottom: 40px; }
+  .bottom .cta { font-size: 38px; padding: 30px 60px; }
+  .url { margin-top: 26px; font-size: 26px; color: #a9b8d2; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="ad">
+  <div class="bg"></div><div class="shade"></div>
+  <div class="top">
+    <img class="logo" src="../../public/brand/logo-dark.svg" alt="AllShip AI" style="height:52px" />
+    <h1>Moving?<br /><span class="blue">See the price before you call.</span></h1>
+  </div>
+
+  <div class="card">
+    <div class="head"><b>Your move, side by side</b><span>2 BR · 1,313 mi</span></div>
+    <div class="row">
+      <div class="avatar">AM</div>
+      <div class="who"><div class="name">AppleUSA Moving<span class="badge">LOWEST</span></div><div class="meta">Itemized · FMCSA status shown</div></div>
+      <div class="price"><div class="big">$4,309</div></div>
+    </div>
+    <div class="row">
+      <div class="avatar">FL</div>
+      <div class="who"><div class="name">Family Long Distance</div><div class="meta">Itemized · FMCSA status shown</div></div>
+      <div class="price"><div class="big">$4,427</div></div>
+    </div>
+    <div class="reserve"><span class="l">Book online today</span><span class="r">Pay the rest on delivery</span></div>
+  </div>
+
+  <div class="bottom">
+    <p class="line">Free. 60 seconds. No phone tag.</p>
+    <span class="cta">Compare my move <svg viewBox="0 0 24 24"><path d="M13.2 5.3 19.9 12l-6.7 6.7-1.4-1.4 4.3-4.3H4v-2h12.1l-4.3-4.3z"/></svg></span>
+    <p class="url">allship.ai/moving</p>
+  </div>
+</div>
+</body>
+</html>

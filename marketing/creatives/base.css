@@ -1,0 +1,52 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; }
+body {
+  font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #0f1b2d;
+  overflow: hidden;
+}
+.ad { position: relative; overflow: hidden; }
+.blue { color: #1a73da; }
+.logo { height: 44px; display: block; }
+.card {
+  background: #fff;
+  border-radius: 28px;
+  box-shadow: 0 30px 80px rgba(8, 28, 64, 0.28), 0 4px 14px rgba(8, 28, 64, 0.12);
+  padding: 30px 32px;
+}
+.route {
+  display: flex; align-items: center; gap: 12px;
+  background: #eef3fb; border-radius: 16px; padding: 16px 20px;
+  font-size: 24px; color: #24344d; font-weight: 500;
+}
+.route b { color: #0f1b2d; font-weight: 650; }
+.route .dot { width: 6px; height: 6px; border-radius: 50%; background: #9aa8bd; }
+.row { display: flex; align-items: center; gap: 18px; padding: 22px 0; border-bottom: 1px solid #e6ebf3; }
+.row:last-child { border-bottom: 0; padding-bottom: 4px; }
+.avatar {
+  width: 58px; height: 58px; border-radius: 16px; flex: none;
+  display: grid; place-items: center;
+  background: #dbe7fb; color: #1659b0; font-weight: 700; font-size: 22px;
+}
+.who { flex: 1; min-width: 0; }
+.who .name { font-size: 26px; font-weight: 650; color: #0f1b2d; white-space: nowrap; }
+.who .meta { font-size: 19px; color: #66758c; margin-top: 4px; }
+.badge {
+  display: inline-block; margin-left: 10px; vertical-align: 3px;
+  font-size: 15px; font-weight: 700; letter-spacing: .02em;
+  color: #0b6b2f; background: #d9f5e2; border-radius: 999px; padding: 5px 12px;
+}
+.price { text-align: right; }
+.price .small { font-size: 16px; color: #66758c; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.price .big { font-size: 34px; font-weight: 750; color: #0f1b2d; font-variant-numeric: tabular-nums; }
+.cta {
+  display: inline-flex; align-items: center; gap: 14px;
+  background: #1a73da; color: #fff; font-weight: 700;
+  border-radius: 999px; padding: 26px 46px; font-size: 32px;
+  box-shadow: 0 14px 34px rgba(26, 115, 218, 0.45);
+}
+.cta svg { width: 30px; height: 30px; fill: #fff; }
+.checks { display: flex; flex-wrap: wrap; gap: 14px 30px; }
+.checks span { display: inline-flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 550; }
+.checks svg { width: 28px; height: 28px; flex: none; }

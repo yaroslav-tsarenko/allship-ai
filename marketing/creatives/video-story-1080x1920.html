@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #0b1630; }
+  body { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #0f1b2d; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+  .abs { position: absolute; }
+  .scene { position: absolute; inset: 0; }
+  .center { left: 0; right: 0; text-align: center; }
+  .h { font-weight: 800; letter-spacing: -0.045em; line-height: .98; }
+  .blue { color: #1a73da; }
+  .lblue { color: #7db1ff; }
+
+  .call { left: 90px; right: 90px; height: 120px; border-radius: 26px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); display: flex; align-items: center; gap: 24px; padding: 0 32px; color: #d5def0; font-size: 34px; }
+  .call .ic { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,90,79,.2); display: grid; place-items: center; flex: none; }
+  .call .ic svg { width: 34px; height: 34px; fill: #ff7b72; }
+  .call .tag { margin-left: auto; color: #ff9a92; font-weight: 700; font-size: 28px; }
+  .strike { height: 12px; background: #ff5a4f; border-radius: 6px; transform-origin: left center; }
+
+  .caption { left: 70px; right: 70px; font-size: 76px; }
+  .panel { left: 70px; right: 70px; background: #fff; border-radius: 40px; box-shadow: 0 40px 100px rgba(8,28,64,.25), 0 6px 18px rgba(8,28,64,.1); padding: 48px 44px; }
+  .label { font-size: 26px; color: #5d6c84; font-weight: 600; margin-bottom: 12px; }
+  .field { height: 110px; border: 3px solid #c9d3e2; border-radius: 22px; display: flex; align-items: center; padding: 0 30px; font-size: 42px; font-weight: 600; color: #0f1b2d; gap: 18px; }
+  .field.on { border-color: #1a73da; }
+  .field .pin { width: 34px; height: 34px; fill: #1a73da; flex: none; }
+  .caret { display: inline-block; width: 4px; height: 50px; background: #1a73da; margin-left: 4px; vertical-align: middle; }
+  .drop { left: 44px; right: 44px; background: #fff; border-radius: 20px; box-shadow: 0 18px 40px rgba(8,28,64,.18); padding: 26px 30px; font-size: 34px; color: #0f1b2d; font-weight: 600; border: 1px solid #e3e9f2; }
+  .drop small { display: block; font-size: 24px; color: #6b7a91; font-weight: 500; margin-top: 4px; }
+  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .chip { height: 96px; border-radius: 20px; border: 3px solid #d5dde9; display: grid; place-items: center; font-size: 32px; font-weight: 650; color: #24344d; }
+  .chip.on { background: #dbe8fd; border-color: #1a73da; color: #0d4c9c; }
+  .btn { height: 116px; border-radius: 999px; background: #1a73da; color: #fff; display: grid; place-items: center; font-size: 40px; font-weight: 750; box-shadow: 0 16px 36px rgba(26,115,218,.4); }
+
+  .route { background: #eef3fb; border-radius: 20px; padding: 22px 26px; font-size: 30px; color: #24344d; font-weight: 600; }
+  .mover { left: 70px; right: 70px; height: 190px; background: #fff; border-radius: 32px; box-shadow: 0 24px 60px rgba(8,28,64,.18); display: flex; align-items: center; gap: 26px; padding: 0 36px; }
+  .mover.pick { box-shadow: 0 0 0 5px #1a73da, 0 24px 60px rgba(26,115,218,.35); }
+  .av { width: 92px; height: 92px; border-radius: 24px; background: #dbe7fb; color: #1659b0; display: grid; place-items: center; font-size: 34px; font-weight: 800; flex: none; }
+  .mover .nm { font-size: 38px; font-weight: 700; color: #0f1b2d; }
+  .mover .mt { font-size: 26px; color: #66758c; margin-top: 6px; }
+  .mover .pr { margin-left: auto; text-align: right; }
+  .mover .pr .k { font-size: 22px; letter-spacing: .08em; color: #66758c; font-weight: 700; }
+  .mover .pr .v { font-size: 54px; font-weight: 800; color: #0f1b2d; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; font-size: 22px; font-weight: 800; letter-spacing: .04em; color: #0b6b2f; background: #d9f5e2; border-radius: 999px; padding: 8px 16px; margin-left: 14px; vertical-align: 6px; }
+  .sheet { left: 0; right: 0; bottom: 0; height: 640px; background: #fff; border-radius: 48px 48px 0 0; box-shadow: 0 -30px 80px rgba(8,28,64,.3); padding: 70px; text-align: center; }
+  .tick { width: 150px; height: 150px; border-radius: 50%; background: #2f9e5b; margin: 0 auto; display: grid; place-items: center; }
+  .tick svg { width: 90px; height: 90px; fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .tap { width: 120px; height: 120px; border-radius: 50%; border: 6px solid rgba(26,115,218,.9); background: rgba(26,115,218,.18); pointer-events: none; }
+
+  .checks { left: 90px; right: 90px; display: flex; flex-direction: column; gap: 30px; }
+  .check { display: flex; align-items: center; gap: 22px; font-size: 42px; font-weight: 650; color: #e6edfa; }
+  .check svg { width: 52px; height: 52px; flex: none; }
+  .cta { left: 50%; width: 760px; margin-left: -380px; height: 150px; border-radius: 999px; background: #1a73da; color: #fff; display: grid; place-items: center; font-size: 50px; font-weight: 800; box-shadow: 0 20px 50px rgba(26,115,218,.55); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg" class="scene"></div>
+
+  <div id="s1" class="scene">
+    <div id="s1a" class="abs center h" style="top:300px;font-size:150px;color:#fff">Moving?</div>
+    <div id="c1" class="abs call" style="top:620px"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“We’ll call you back”<span class="tag">never did</span></div>
+    <div id="c2" class="abs call" style="top:770px"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“Need an in-home survey”<span class="tag">3 days</span></div>
+    <div id="c3" class="abs call" style="top:920px"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></span>“Price went up on moving day”<span class="tag">+$1,200</span></div>
+    <div id="s1b" class="abs center h" style="top:1240px;font-size:104px;color:#fff">Stop calling<br /><span class="lblue">10 movers.</span></div>
+  </div>
+
+  <div id="s2" class="scene">
+    <div id="cap2" class="abs caption h" style="top:200px;color:#0f1b2d">Enter 2 ZIP codes.</div>
+    <div id="p2" class="abs panel" style="top:440px">
+      <div class="label">Moving from</div>
+      <div id="f1" class="field"><svg class="pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span id="f1t"></span><span id="k1" class="caret"></span></div>
+      <div class="label" style="margin-top:34px">Moving to</div>
+      <div id="f2" class="field"><svg class="pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span id="f2t"></span><span id="k2" class="caret"></span></div>
+      <div id="bedwrap">
+        <div class="label" style="margin-top:34px">How big is your home?</div>
+        <div class="chips"><div class="chip">1 bedroom</div><div id="chip2" class="chip">2 bedrooms</div><div class="chip">3 bedrooms</div></div>
+      </div>
+      <div id="go" class="btn" style="margin-top:40px">See prices</div>
+      <div id="d1" class="abs drop" style="top:285px">New York, NY 10001<small>Manhattan</small></div>
+      <div id="d2" class="abs drop" style="top:480px">Miami, FL 33101<small>Miami-Dade County</small></div>
+    </div>
+    <div id="tap2" class="abs tap"></div>
+  </div>
+
+  <div id="s3" class="scene">
+    <div id="cap3" class="abs caption h" style="top:190px;color:#0f1b2d">Real prices.<br /><span class="blue">Side by side.</span></div>
+    <div id="rt" class="abs route" style="top:520px;left:70px;right:70px">New York, NY → Miami, FL · 2 bedrooms · 1,313 mi</div>
+    <div id="m1" class="abs mover" style="top:640px"><div class="av">AM</div><div><div class="nm">AppleUSA<span id="b1" class="badge">LOWEST PRICE</span></div><div class="mt">Itemized · FMCSA status shown</div></div><div class="pr"><div class="k">TOTAL</div><div id="v1" class="v">$0</div></div></div>
+    <div id="m2" class="abs mover" style="top:860px"><div class="av">FL</div><div><div class="nm">Family Long Distance</div><div class="mt">Itemized · FMCSA status shown</div></div><div class="pr"><div class="k">TOTAL</div><div id="v2" class="v">$0</div></div></div>
+    <div id="m3" class="abs mover" style="top:1080px"><div class="av">VS</div><div><div class="nm">VSNY Van Lines</div><div class="mt">Itemized · FMCSA status shown</div></div><div class="pr"><div class="k">TOTAL</div><div id="v3" class="v">$0</div></div></div>
+    <div id="tap3" class="abs tap"></div>
+    <div id="sheet" class="abs sheet">
+      <div class="tick"><svg viewBox="0 0 24 24"><path id="tickp" d="M5 12.5l4.5 4.5L19 7.5" stroke-dasharray="24" stroke-dashoffset="24"/></svg></div>
+      <div class="h" style="font-size:78px;margin-top:40px">Booked online.</div>
+      <div style="font-size:38px;color:#4a5a73;margin-top:22px;line-height:1.3">AppleUSA is reserved.<br /><b style="color:#0f1b2d">Pay the rest on delivery.</b></div>
+    </div>
+  </div>
+
+  <div id="s4" class="scene">
+    <img id="logo" class="abs" src="../../public/brand/logo-dark.svg" style="top:260px;left:90px;height:70px" alt="" />
+    <div id="e1" class="abs h" style="top:440px;left:90px;right:90px;font-size:124px;color:#fff">Compare<br />moving prices</div>
+    <div id="e2" class="abs h lblue" style="top:700px;left:90px;right:90px;font-size:124px">in 60 seconds.</div>
+    <div id="ck" class="abs checks" style="top:960px">
+      <div id="k_1" class="check"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f9e5b"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>Real prices from movers</div>
+      <div id="k_2" class="check"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f9e5b"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>FMCSA status on every mover</div>
+      <div id="k_3" class="check"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2f9e5b"/><path d="m10.4 15.6-3.5-3.5 1.4-1.4 2.1 2.1 5-5 1.4 1.4z" fill="#fff"/></svg>Book online, pay on delivery</div>
+    </div>
+    <div id="cta" class="abs cta" style="top:1430px">Compare my move →</div>
+    <div id="url" class="abs center" style="top:1620px;font-size:40px;font-weight:700;color:#a9b8d2">allship.ai/moving</div>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  const p = (t, a, b) => clamp((t - a) / (b - a));
+  const out = (x) => 1 - Math.pow(1 - x, 3);
+  const back = (x) => { const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  const mix = (a, b, x) => a + (b - a) * x;
+  const show = (el, o, y = 0, s = 1) => { el.style.opacity = o; el.style.transform = `translateY(${y}px) scale(${s})`; };
+  const window_ = (t, a, b, fi = 0.3, fo = 0.3) => Math.min(p(t, a, a + fi), 1 - p(t, b - fo, b));
+  const usd = (n) => "$" + Math.round(n).toLocaleString("en-US");
+  const typed = (txt, t, a, b) => txt.slice(0, Math.round(p(t, a, b) * txt.length));
+  const lerpColor = (c1, c2, x) => { const h = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); const A = h(c1), B = h(c2); return `rgb(${A.map((v, i) => Math.round(mix(v, B[i], x))).join(",")})`; };
+
+  function seek(t) {
+    const light = Math.min(p(t, 2.5, 3.0), 1 - p(t, 11.0, 11.5));
+    $("bg").style.background = lerpColor("#0b1630", "#e9f0fc", light);
+
+    const s1 = 1 - p(t, 2.4, 2.8); $("s1").style.opacity = s1;
+    show($("s1a"), out(p(t, 0, 0.35)), mix(40, 0, out(p(t, 0, 0.35))), mix(0.8, 1, back(p(t, 0, 0.45))));
+    [["c1", 0.45], ["c2", 0.7], ["c3", 0.95]].forEach(([id, a]) => {
+      const x = p(t, a, a + 0.3); const fade = 1 - 0.55 * p(t, 1.6, 1.9);
+      show($(id), out(x) * fade, mix(60, 0, out(x)), mix(0.9, 1, back(x)));
+    });
+    show($("s1b"), out(p(t, 1.55, 1.9)), mix(50, 0, out(p(t, 1.55, 1.9))), mix(0.85, 1, back(p(t, 1.55, 2.0))));
+
+    const s2 = window_(t, 2.7, 6.7, 0.35, 0.3); $("s2").style.opacity = s2;
+    show($("cap2"), s2, mix(30, 0, out(p(t, 2.7, 3.1))));
+    show($("p2"), s2, mix(80, 0, out(p(t, 2.75, 3.25))));
+    const f1done = t >= 3.95, f2done = t >= 4.95;
+    $("f1t").textContent = f1done ? "New York, NY 10001" : typed("10001", t, 3.1, 3.55);
+    $("f2t").textContent = f2done ? "Miami, FL 33101" : t >= 4.05 ? typed("33101", t, 4.1, 4.55) : "";
+    $("f1").classList.toggle("on", t < 3.95);
+    $("f2").classList.toggle("on", t >= 4.05 && t < 4.95);
+    $("k1").style.opacity = t < 3.95 && Math.floor(t * 3) % 2 === 0 ? 1 : 0;
+    $("k2").style.opacity = t >= 4.05 && t < 4.95 && Math.floor(t * 3) % 2 === 0 ? 1 : 0;
+    show($("d1"), window_(t, 3.55, 3.95, 0.12, 0.1), mix(-12, 0, out(p(t, 3.55, 3.7))));
+    show($("d2"), window_(t, 4.55, 4.95, 0.12, 0.1), mix(-12, 0, out(p(t, 4.55, 4.7))));
+    $("chip2").classList.toggle("on", t >= 5.45);
+    const press = t >= 6.05 && t < 6.25 ? 0.95 : 1; show($("go"), 1, 0, press);
+    const tapAt = (t >= 5.3 && t < 5.7) ? [5.3, 480, 896] : (t >= 5.9 && t < 6.35) ? [5.9, 480, 1040] : null;
+    if (tapAt) { const x = p(t, tapAt[0], tapAt[0] + 0.4); $("tap2").style.left = tapAt[1] + "px"; $("tap2").style.top = tapAt[2] + "px"; show($("tap2"), 1 - x, 0, mix(0.4, 1.4, out(x))); } else $("tap2").style.opacity = 0;
+
+    const s3 = window_(t, 6.7, 11.2, 0.3, 0.3); $("s3").style.opacity = s3;
+    show($("cap3"), s3, mix(30, 0, out(p(t, 6.7, 7.1))));
+    show($("rt"), out(p(t, 6.8, 7.1)), mix(30, 0, out(p(t, 6.8, 7.1))));
+    [["m1", "v1", 6.95, 4309], ["m2", "v2", 7.2, 4427], ["m3", "v3", 7.45, 4575]].forEach(([m, v, a, val]) => {
+      const x = p(t, a, a + 0.4); const dim = 1 - 0.5 * p(t, 9.55, 9.8) * (m === "m1" ? 0 : 1);
+      show($(m), out(x) * dim, mix(160, 0, out(x)), m === "m1" && t >= 9.45 && t < 9.65 ? 0.97 : 1);
+      $(v).textContent = usd(val * out(p(t, a + 0.1, a + 0.9)));
+    });
+    $("m1").classList.toggle("pick", t >= 9.55);
+    show($("b1"), out(p(t, 8.3, 8.55)), 0, mix(0.3, 1, back(p(t, 8.3, 8.6))));
+    if (t >= 9.3 && t < 9.8) { const x = p(t, 9.3, 9.7); $("tap3").style.left = "780px"; $("tap3").style.top = "675px"; show($("tap3"), 1 - x, 0, mix(0.4, 1.4, out(x))); } else $("tap3").style.opacity = 0;
+    const sh = out(p(t, 9.9, 10.35)); $("sheet").style.transform = `translateY(${mix(700, 0, sh)}px)`;
+    $("tickp").style.strokeDashoffset = mix(24, 0, out(p(t, 10.3, 10.7)));
+
+    const s4 = p(t, 11.2, 11.5); $("s4").style.opacity = s4;
+    show($("logo"), out(p(t, 11.3, 11.6)), mix(20, 0, out(p(t, 11.3, 11.6))));
+    show($("e1"), out(p(t, 11.4, 11.8)), mix(50, 0, out(p(t, 11.4, 11.8))));
+    show($("e2"), out(p(t, 11.65, 12.05)), mix(50, 0, out(p(t, 11.65, 12.05))));
+    [["k_1", 12.1], ["k_2", 12.35], ["k_3", 12.6]].forEach(([id, a]) => { const x = p(t, a, a + 0.3); show($(id), out(x), mix(30, 0, out(x))); });
+    const ctaIn = p(t, 12.9, 13.3); const pulse = t > 13.3 ? 1 + 0.035 * Math.sin((t - 13.3) * 6) : 1;
+    show($("cta"), out(ctaIn), mix(40, 0, out(ctaIn)), mix(0.7, 1, back(ctaIn)) * pulse);
+    show($("url"), out(p(t, 13.2, 13.5)));
+  }
+  window.seek = seek;
+  seek(Number(new URLSearchParams(location.search).get("t") ?? 0));
+</script>
+</body>
+</html>

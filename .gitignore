@@ -18,3 +18,5 @@ tools/mongo-export/node_modules
 _to_delete/
 .sync/
 .env*
+
+marketing/creatives/*.mp4
