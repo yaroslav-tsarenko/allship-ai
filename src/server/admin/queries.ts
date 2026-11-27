@@ -27,7 +27,7 @@ const ownerEmail = sql<string | null>`(select u.email from member m join "user" 
 export async function getOverviewStats() {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
-  const [row] = await db.execute<Record<"users" | "carriers" | "pending" | "loads" | "open_loads" | "bids_today" | "escrow" | "new_leads" | "open_disputes", number>>(sql`
+  const { rows: [row] } = await db.execute<Record<"users" | "carriers" | "pending" | "loads" | "open_loads" | "bids_today" | "escrow" | "new_leads" | "open_disputes", number>>(sql`
     select
       (select count(*)::int from ${user}) as users,
       (select count(*)::int from ${carrierProfile}) as carriers,

@@ -1,21 +1,22 @@
 import "server-only";
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { env } from "@/env";
 import * as schema from "./schema";
 
-const globalForDb = globalThis as unknown as { pg?: ReturnType<typeof postgres> };
+const globalForDb = globalThis as unknown as { pgPool?: Pool };
 
-const client =
-  globalForDb.pg ??
-  postgres(env.DATABASE_URL, {
-    prepare: false,
+const pool =
+  globalForDb.pgPool ??
+  new Pool({
+    connectionString: env.DATABASE_URL,
     max: env.NODE_ENV === "production" ? 5 : 10,
-    idle_timeout: 20,
-    connect_timeout: 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
+    ssl: env.DATABASE_URL.includes("supabase.com") ? { rejectUnauthorized: false } : undefined,
   });
 
-if (env.NODE_ENV !== "production") globalForDb.pg = client;
+if (env.NODE_ENV !== "production") globalForDb.pgPool = pool;
 
-export const db = drizzle(client, { schema, casing: "snake_case" });
+export const db = drizzle(pool, { schema, casing: "snake_case" });
 export type Db = typeof db;
