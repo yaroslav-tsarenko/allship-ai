@@ -2,10 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, EmptyRow, Mono, Td, Th, Tr } from "@/features/admin/data-table";
+import type { CompanyDraft } from "@/features/admin/carrier-fields";
+import { CarrierManageActions } from "@/features/admin/carrier-manage-actions";
+import { deletionBlockers } from "@/features/admin/carrier-schema";
 import { BackLink, Fields, Panel, Timeline } from "@/features/admin/detail";
+import { EditCarrierDialog } from "@/features/admin/edit-carrier-dialog";
 import { formatDate, formatDateTime, humanize } from "@/features/admin/format";
 import { StatusChip, toneFor } from "@/features/admin/status-chip";
 import { VerificationActions } from "@/features/admin/verification-actions";
+import { getCarrierActivity, getCarrierRateTiers } from "@/server/admin/carriers";
 import { getCarrierDetail } from "@/server/admin/queries";
 import { requireAdmin } from "@/server/auth/session";
 
@@ -23,16 +28,43 @@ function prettySnapshot(raw: string | null) {
 function auditTitle(action: string, diff: Record<string, unknown> | null) {
   const status = typeof diff?.status === "string" ? diff.status : null;
   if (action === "carrier.verification" && status) return `Verification set to ${humanize(status).toLowerCase()}`;
+  if (action === "carrier.create") return "Company created by an admin";
+  if (action === "carrier.update") return status ? `Company edited, verification set to ${humanize(status).toLowerCase()}` : "Company edited";
+  if (action === "carrier.hide") return "Hidden from the marketplace";
+  if (action === "carrier.unhide") return "Shown in the marketplace";
+  if (action === "carrier.suspend") return "Members suspended";
+  if (action === "carrier.unsuspend") return "Members reactivated";
   return humanize(action);
 }
 
 export default async function CarrierDetailPage({ params }: { params: Promise<{ orgId: string }> }) {
   await requireAdmin();
   const { orgId } = await params;
-  const data = await getCarrierDetail(decodeURIComponent(orgId));
+  const id = decodeURIComponent(orgId);
+  const [data, tiers, activity] = await Promise.all([getCarrierDetail(id), getCarrierRateTiers(id), getCarrierActivity(id)]);
   if (!data) notFound();
   const { profile, org } = data;
   const snapshot = prettySnapshot(profile.fmcsaSnapshot);
+  const suspended = data.members.length > 0 && data.members.every((m) => m.banned);
+  const blockers = deletionBlockers(activity);
+  const draft: CompanyDraft = {
+    legalName: profile.legalName,
+    dbaName: profile.dbaName ?? "",
+    usdotNumber: profile.usdotNumber ?? "",
+    mcNumber: profile.mcNumber ?? "",
+    phone: profile.phone ?? "",
+    website: profile.website ?? "",
+    yearsInBusiness: profile.yearsInBusiness === null ? "" : String(profile.yearsInBusiness),
+    serviceStates: profile.serviceStates,
+    categories: profile.categories,
+    equipment: profile.equipment.join(", "),
+    about: profile.about ?? "",
+    fmcsaStatus: profile.fmcsaStatus,
+    instantQuotes: profile.instantQuotes,
+    instantQuoteMinMiles: String(profile.instantQuoteMinMiles),
+    instantQuoteMaxMiles: String(profile.instantQuoteMaxMiles),
+    hidden: profile.hidden,
+  };
 
   return (
     <div>
@@ -42,6 +74,8 @@ export default async function CarrierDetailPage({ params }: { params: Promise<{ 
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusChip label={humanize(profile.fmcsaStatus)} tone={toneFor(profile.fmcsaStatus)} />
+            {profile.hidden && <StatusChip label="Hidden" tone="neutral" />}
+            {suspended && <StatusChip label="Suspended" tone="danger" />}
             <span>
               {profile.fmcsaCheckedAt ? `Last checked ${formatDateTime(profile.fmcsaCheckedAt)}` : "Not checked yet"}
             </span>
@@ -52,7 +86,7 @@ export default async function CarrierDetailPage({ params }: { params: Promise<{ 
 
       <div className="grid gap-4 large:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Panel title="Company">
+          <Panel title="Company" actions={<EditCarrierDialog orgId={org.id} initial={draft} tiers={tiers} />}>
             <Fields
               items={[
                 { label: "Legal name", value: profile.legalName },
@@ -68,6 +102,9 @@ export default async function CarrierDetailPage({ params }: { params: Promise<{ 
                 { label: "Service states", value: profile.serviceStates.length ? profile.serviceStates.join(", ") : null },
                 { label: "Equipment", value: profile.equipment.length ? profile.equipment.join(", ") : null },
                 { label: "Categories", value: profile.categories.length ? profile.categories.map(humanize).join(", ") : null },
+                { label: "Instant quotes", value: profile.instantQuotes ? `On, ${profile.instantQuoteMinMiles.toLocaleString("en-US")}–${profile.instantQuoteMaxMiles.toLocaleString("en-US")} mi` : "Off" },
+                { label: "Rate tiers", value: tiers.length ? tiers.map((t) => `${t.fromMiles}–${t.toMiles} mi · $${(t.ratePerCuFtCents / 100).toFixed(2)}`).join(", ") : null },
+                { label: "Marketplace", value: profile.hidden ? "Hidden" : "Listed" },
                 { label: "Created", value: formatDateTime(profile.createdAt) },
               ]}
             />
@@ -90,7 +127,12 @@ export default async function CarrierDetailPage({ params }: { params: Promise<{ 
                     <span className="block text-on-surface">{m.name}</span>
                     <span className="block text-body-sm text-on-surface-variant">{m.email}</span>
                   </Td>
-                  <Td className="capitalize">{m.role}</Td>
+                  <Td>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="capitalize">{m.role}</span>
+                      {m.banned && <StatusChip label="Suspended" tone="danger" />}
+                    </span>
+                  </Td>
                   <Td>{m.twoFactor ? <StatusChip label="On" tone="success" /> : <Mono>Off</Mono>}</Td>
                   <Td className="whitespace-nowrap text-on-surface-variant">{formatDate(m.joinedAt)}</Td>
                 </Tr>
@@ -119,6 +161,9 @@ export default async function CarrierDetailPage({ params }: { params: Promise<{ 
                 { label: "Payouts", value: profile.payoutsEnabled ? "Enabled" : profile.stripeAccountId ? "Onboarding" : "Not started" },
               ]}
             />
+          </Panel>
+          <Panel title="Manage" description={blockers.length ? `Has ${blockers.join(", ")}, so it can be hidden or suspended but not deleted.` : "No bids, loads or payments yet."}>
+            <CarrierManageActions orgId={org.id} legalName={profile.legalName} hidden={profile.hidden} suspended={suspended} blockers={blockers} />
           </Panel>
           <Panel title="Audit history">
             <Timeline
