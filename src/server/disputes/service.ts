@@ -1,11 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, inArray, sql } from "drizzle-orm";
 import { formatUsd } from "@/lib/money";
 import { ActionError } from "@/server/actions/safe-action";
 import { assertAdmin, type Actor } from "@/server/actor";
 import { db } from "@/server/db/client";
-import { auditLog, dispute, ledgerEntry, load, loadEvent, payment, payout } from "@/server/db/schema";
+import { auditLog, dispute, ledgerEntry, load, loadEvent, member, payment, payout } from "@/server/db/schema";
 import type { LoadStatus } from "@/server/db/schema/enums";
 import { transitionLoad } from "@/server/loads/service";
 import { notifyUsers, orgStaffIds } from "@/server/notifications/notify";
@@ -19,19 +19,34 @@ import { loadWithRole } from "@/server/trips/access";
 export type DisputeReason = (typeof dispute.$inferInsert)["reason"];
 const disputable: LoadStatus[] = ["booked", "assigned", "en_route_to_pickup", "in_transit", "delivered"];
 
-export async function openDispute(actor: Actor, loadId: string, input: { reason: DisputeReason; details: string; evidence?: string[] }) {
-  const { load: row, role } = await loadWithRole(actor, loadId, ["shipper", "carrier"]);
-  if (!disputable.includes(row.status)) throw new ActionError("You can report a problem while the load is booked, in progress, or awaiting delivery confirmation.");
-  if (row.status === "delivered" && role !== "shipper") throw new ActionError("Only the shipper can dispute a delivered load.");
+type LoadRow = typeof load.$inferSelect;
+type DisputeInput = { reason: DisputeReason; details: string; evidence?: string[] };
+
+function disputeBlocker(row: Pick<LoadRow, "status">, role: "shipper" | "carrier") {
+  if (!disputable.includes(row.status)) return "You can report a problem while the load is booked, in progress, or awaiting delivery confirmation.";
+  if (row.status === "delivered" && role !== "shipper") return "Only the shipper can dispute a delivered load.";
+  return null;
+}
+
+async function startDispute(row: LoadRow, role: "shipper" | "carrier", openedBy: string, actorId: string, input: DisputeInput, eventPayload: Record<string, unknown> = {}) {
   const evidence = (input.evidence ?? []).filter((k) => k.startsWith(`loads/${row.id}/`)).slice(0, 10);
   const [created] = await db.transaction(async (tx) => {
-    await transitionLoad(tx, row, "disputed", { kind: role as "shipper" | "carrier", userId: actor.userId }, {}, { reason: input.reason });
+    await transitionLoad(tx, row, "disputed", { kind: role, userId: actorId }, {}, { reason: input.reason, ...eventPayload });
     await tx.update(payout).set({ status: "held" }).where(and(eq(payout.loadId, row.id), eq(payout.status, "pending")));
     return tx
       .insert(dispute)
-      .values({ loadId: row.id, openedBy: actor.userId, openedByRole: role, reason: input.reason, details: input.details.slice(0, 4000), previousStatus: row.status, evidence })
+      .values({ loadId: row.id, openedBy, openedByRole: role, reason: input.reason, details: input.details.slice(0, 4000), previousStatus: row.status, evidence })
       .returning();
   });
+  return created!;
+}
+
+export async function openDispute(actor: Actor, loadId: string, input: DisputeInput) {
+  const { load: row, role } = await loadWithRole(actor, loadId, ["shipper", "carrier"]);
+  const side = role as "shipper" | "carrier";
+  const blocker = disputeBlocker(row, side);
+  if (blocker) throw new ActionError(blocker);
+  const created = await startDispute(row, side, actor.userId, actor.userId, input);
   const other = role === "shipper" ? await orgStaffIds(row.carrierOrgId ?? "") : [row.shipperId];
   await Promise.allSettled([
     publish(topics.load(row.id), { event: "load_status", payload: { loadId: row.id, status: "disputed" } }),
@@ -44,7 +59,40 @@ export async function openDispute(actor: Actor, loadId: string, input: { reason:
     }),
     notifyAdmins(`Dispute on ${row.publicId} by ${role}: ${input.reason}. ${input.details.slice(0, 300)}`),
   ]);
-  return created!;
+  return created;
+}
+
+export async function adminOpenDispute(actor: Actor, loadId: string, input: DisputeInput & { onBehalfOf: "shipper" | "carrier" }) {
+  assertAdmin(actor);
+  const [row] = await db.select().from(load).where(eq(load.id, loadId)).limit(1);
+  if (!row) throw new ActionError("Load not found.");
+  const blocker = disputeBlocker(row, input.onBehalfOf);
+  if (blocker) throw new ActionError(blocker);
+  let openedBy = row.shipperId;
+  if (input.onBehalfOf === "carrier") {
+    if (!row.carrierOrgId) throw new ActionError("This load has no carrier yet.");
+    const [owner] = await db
+      .select({ userId: member.userId })
+      .from(member)
+      .where(and(eq(member.organizationId, row.carrierOrgId), inArray(member.role, ["owner", "dispatcher"])))
+      .orderBy(sql`case when ${member.role} = 'owner' then 0 else 1 end`, asc(member.createdAt))
+      .limit(1);
+    if (!owner) throw new ActionError("The carrier has no owner or dispatcher to open the dispute for.");
+    openedBy = owner.userId;
+  }
+  const created = await startDispute(row, input.onBehalfOf, openedBy, actor.userId, { reason: input.reason, details: input.details }, { openedByAdmin: true, onBehalfOf: input.onBehalfOf });
+  await db.insert(auditLog).values({ actorId: actor.userId, action: "dispute.open", entity: "dispute", entityId: created.id, diff: { loadId: row.id, onBehalfOf: input.onBehalfOf, reason: input.reason } });
+  await Promise.allSettled([
+    publish(topics.load(row.id), { event: "load_status", payload: { loadId: row.id, status: "disputed" } }),
+    notifyUsers([row.shipperId, ...(await orgStaffIds(row.carrierOrgId ?? ""))], {
+      type: "dispute_opened",
+      title: `Dispute opened on ${row.publicId}`,
+      body: `Our team opened a dispute for the ${input.onBehalfOf}: ${input.reason.replace(/_/g, " ")}. Payment stays in escrow while we review. Add your side in the load chat.`,
+      href: `/app/loads/${row.publicId}`,
+      email: { subject: `Dispute opened on ${row.publicId}`, actionLabel: "Review" },
+    }),
+  ]);
+  return created;
 }
 
 export async function withdrawDispute(actor: Actor, disputeId: string) {

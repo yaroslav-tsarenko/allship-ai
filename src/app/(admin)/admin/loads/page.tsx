@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, EmptyRow, RowLink, Td, Th, Toolbar, Tr } from "@/features/admin/data-table";
 import { FilterChips } from "@/features/admin/filter-chips";
@@ -39,7 +41,15 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <PageHeader title="Loads" description="Every shipment posted on the marketplace." />
+      <PageHeader
+        title="Loads"
+        description="Every shipment posted on the marketplace."
+        actions={
+          <Button asChild>
+            <Link href="/admin/loads/new">New load</Link>
+          </Button>
+        }
+      />
       <DataTable
         label="Loads"
         minWidth={1080}

@@ -40,13 +40,13 @@ export async function replyToReview(actor: Actor, reviewId: string, reply: strin
 }
 
 export async function reviewsForCarrier(orgId: string, limit = 50) {
-  const [summary] = await db.select({ average: avg(review.rating), total: count() }).from(review).where(eq(review.carrierOrgId, orgId));
+  const [summary] = await db.select({ average: avg(review.rating), total: count() }).from(review).where(and(eq(review.carrierOrgId, orgId), eq(review.hidden, false)));
   const rows = await db
     .select({ id: review.id, rating: review.rating, body: review.body, carrierReply: review.carrierReply, carrierRepliedAt: review.carrierRepliedAt, createdAt: review.createdAt, loadPublicId: load.publicId, loadTitle: load.title, shipperFirstName: user.firstName })
     .from(review)
     .innerJoin(load, eq(load.id, review.loadId))
     .innerJoin(user, eq(user.id, review.shipperId))
-    .where(eq(review.carrierOrgId, orgId))
+    .where(and(eq(review.carrierOrgId, orgId), eq(review.hidden, false)))
     .orderBy(desc(review.createdAt))
     .limit(limit);
   return { average: summary?.average ? Number(summary.average) : null, total: summary?.total ?? 0, reviews: rows };

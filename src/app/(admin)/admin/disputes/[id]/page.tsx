@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { BackLink, Fields, Panel, Timeline } from "@/features/admin/detail";
 import { formatDateTime, formatPlace, humanize } from "@/features/admin/format";
+import { AdminNoteForm } from "@/features/admin/admin-note-form";
 import { ResolveDisputeForm } from "@/features/admin/resolve-dispute-form";
 import { StatusChip, toneFor } from "@/features/admin/status-chip";
 import { disputeReasonLabels, disputeStatusLabels, type DisputeReasonValue } from "@/features/disputes/reasons";
@@ -13,6 +14,7 @@ import { serializePoints, signKeys, signMedia } from "@/features/tracking/media"
 import { cn } from "@/lib/cn";
 import { formatUsd } from "@/lib/money";
 import { getActor } from "@/server/actor";
+import { listAdminNotes } from "@/server/admin/notes";
 import { getDisputeDetail, getLoadTrackingAndMedia } from "@/server/admin/queries";
 import { requireAdmin } from "@/server/auth/session";
 import { conversationForLoad, getConversation } from "@/server/chat/service";
@@ -30,12 +32,13 @@ export default async function DisputeDetailPage({ params }: { params: Promise<{ 
   const d = data.dispute;
   const l = data.load;
   const actor = await getActor(session.user.id);
-  const [trackingData, evidence, chat] = await Promise.all([
+  const [trackingData, evidence, chat, notes] = await Promise.all([
     getLoadTrackingAndMedia(l.id),
     signKeys(d.evidence, "Evidence"),
     conversationForLoad(actor, l.id)
       .then((c) => (c ? getConversation(actor, c.id, { limit: 100 }) : null))
       .catch(() => null),
+    listAdminNotes("dispute", d.id),
   ]);
   const media = await signMedia(trackingData.media);
   const paid = data.payments.find((p) => ["succeeded", "partially_refunded", "refunded"].includes(p.status)) ?? null;
@@ -153,6 +156,22 @@ export default async function DisputeDetailPage({ params }: { params: Promise<{ 
                 </p>
               </div>
             )}
+          </Panel>
+
+          <Panel title="Internal notes">
+            {notes.length > 0 && (
+              <ul className="mb-4 flex flex-col gap-3">
+                {notes.map((n) => (
+                  <li key={n.id} className="rounded-md bg-surface-container-low px-4 py-3">
+                    <p className="text-body-md whitespace-pre-line text-on-surface">{n.body}</p>
+                    <p className="mt-1 text-body-sm text-on-surface-variant">
+                      {n.authorName ?? "Former admin"} · {formatDateTime(n.createdAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <AdminNoteForm entity="dispute" entityId={d.id} />
           </Panel>
 
           <Panel title="Money">

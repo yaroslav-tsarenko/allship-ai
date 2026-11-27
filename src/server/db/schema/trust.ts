@@ -1,4 +1,4 @@
-import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createdAt, id } from "./_helpers";
 import { organization, user } from "./auth";
@@ -22,6 +22,7 @@ export const review = pgTable(
     body: text(),
     carrierReply: text(),
     carrierRepliedAt: timestamp({ withTimezone: true }),
+    hidden: boolean().notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

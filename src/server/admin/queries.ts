@@ -246,7 +246,7 @@ export async function listPayments({ filter, q, page }: { filter: PaymentFilter;
   else if (filter !== "all") conds.push(eq(payment.status, filter));
   if (q) {
     const term = like(q);
-    const search = or(ilike(load.publicId, term), ilike(payment.stripePaymentIntentId, term), ilike(shipper.email, term));
+    const search = or(ilike(load.publicId, term), ilike(payment.stripePaymentIntentId, term), ilike(payment.squarePaymentId, term), ilike(shipper.email, term));
     if (search) conds.push(search);
   }
   const where = conds.length ? and(...conds) : undefined;
@@ -260,6 +260,7 @@ export async function listPayments({ filter, q, page }: { filter: PaymentFilter;
         platformFeeCents: payment.platformFeeCents,
         refundedCents: payment.refundedCents,
         stripePaymentIntentId: payment.stripePaymentIntentId,
+        squarePaymentId: payment.squarePaymentId,
         createdAt: payment.createdAt,
         publicId: load.publicId,
         loadTitle: load.title,

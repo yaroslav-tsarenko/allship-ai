@@ -26,7 +26,7 @@ export const getMovingProof = unstable_cache(
         .where(and(eq(testimonial.published, true), arrayContains(testimonial.placements, ["moving"]), inArray(testimonial.audience, ["shipper", "any"])))
         .orderBy(asc(testimonial.sort))
         .limit(12),
-      db.select({ n: count(), avg: sql<number | null>`avg(${review.rating})::float` }).from(review),
+      db.select({ n: count(), avg: sql<number | null>`avg(${review.rating})::float` }).from(review).where(eq(review.hidden, false)),
     ]);
     const reviews = stats && stats.n >= MIN_REVIEWS_FOR_STATS && stats.avg !== null ? { count: stats.n, average: Math.round(stats.avg * 10) / 10 } : null;
     return { testimonials: testimonials as MovingTestimonial[], reviews };

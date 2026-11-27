@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { ActionError } from "@/server/actions/safe-action";
-import type { Actor } from "@/server/actor";
+import { assertAdmin, type Actor } from "@/server/actor";
 import { db } from "@/server/db/client";
 import { driverLocation, load, loadEvent, loadMedia, member, user } from "@/server/db/schema";
 import type { LoadStatus } from "@/server/db/schema/enums";
@@ -176,6 +176,14 @@ export async function confirmCompletion(actor: Actor, loadId: string) {
   const { load: row } = await loadWithRole(actor, loadId, ["shipper"]);
   if (row.status !== "delivered") throw new ActionError("You can confirm once the carrier marks the load delivered.");
   await complete(row, { kind: "shipper", userId: actor.userId });
+}
+
+export async function adminCompleteDelivered(actor: Actor, loadId: string) {
+  assertAdmin(actor);
+  const [row] = await db.select().from(load).where(eq(load.id, loadId)).limit(1);
+  if (!row) throw new ActionError("Load not found.");
+  if (row.status !== "delivered") throw new ActionError("Only delivered loads can be marked completed.");
+  await complete(row, { kind: "admin", userId: actor.userId });
 }
 
 export async function autoCompleteDelivered() {

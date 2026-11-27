@@ -1,0 +1,1 @@
+ALTER TABLE "review" ADD COLUMN "hidden" boolean DEFAULT false NOT NULL;

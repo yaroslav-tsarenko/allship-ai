@@ -8,9 +8,9 @@ import { loadInputSchema, type LoadInput } from "@/features/loads/schema";
 import { cleanDetails } from "@/features/loads/wizard-model";
 import { zipState } from "@/server/geo/zip";
 import { ActionError } from "@/server/actions/safe-action";
-import { assertShipper, type Actor } from "@/server/actor";
+import { assertAdmin, assertShipper, type Actor } from "@/server/actor";
 import { db } from "@/server/db/client";
-import { bid, conversation, lead, load, loadEvent, loadMedia, organization, payment, carrierProfile, user, review } from "@/server/db/schema";
+import { auditLog, bid, conversation, lead, load, loadEvent, loadMedia, organization, payment, carrierProfile, user, review } from "@/server/db/schema";
 import type { LoadStatus } from "@/server/db/schema/enums";
 import { safely, setEnrollmentStatus, stopEnrollments } from "@/server/nurture";
 import { newPublicLoadId } from "./ids";
@@ -65,36 +65,62 @@ async function uniquePublicId(tx: Tx) {
   throw new Error("Could not allocate a load id");
 }
 
+async function insertLoad(
+  tx: Tx,
+  shipperId: string,
+  actorId: string,
+  { input, details }: ReturnType<typeof parseInput>,
+  extra: { source: LoadRow["source"]; payload?: Record<string, unknown> },
+) {
+  const now = new Date();
+  const publicId = await uniquePublicId(tx);
+  const [row] = await tx
+    .insert(load)
+    .values({
+      publicId,
+      hidden: await userHidden(shipperId, tx),
+      shipperId,
+      category: input.category,
+      title: input.title,
+      status: input.publish ? "open" : "draft",
+      pickup: input.pickup,
+      dropoff: input.dropoff,
+      details: { ...details, notes: input.notes ?? null },
+      detailsVersion: LOAD_DETAILS_VERSION,
+      targetPriceCents: input.targetPrice ? Math.round(input.targetPrice * 100) : null,
+      publishedAt: input.publish ? now : null,
+      biddingClosesAt: input.publish ? new Date(now.getTime() + input.biddingDays * 86_400_000) : null,
+      biddingDays: input.biddingDays,
+      source: extra.source,
+    })
+    .returning({ id: load.id, publicId: load.publicId, status: load.status });
+  if (!row) throw new Error("Insert failed");
+  await tx.insert(loadEvent).values({ loadId: row.id, type: input.publish ? "published" : "created", toStatus: row.status, actorId, payload: extra.payload ?? {} });
+  return row;
+}
+
 export async function createLoad(actor: Actor, raw: LoadInput) {
   assertShipper(actor);
-  const { input, details } = parseInput(raw);
-  const now = new Date();
+  const parsed = parseInput(raw);
+  const { input } = parsed;
   return db.transaction(async (tx) => {
-    const publicId = await uniquePublicId(tx);
-    const [row] = await tx
-      .insert(load)
-      .values({
-        publicId,
-        hidden: await userHidden(actor.userId, tx),
-        shipperId: actor.userId,
-        category: input.category,
-        title: input.title,
-        status: input.publish ? "open" : "draft",
-        pickup: input.pickup,
-        dropoff: input.dropoff,
-        details: { ...details, notes: input.notes ?? null },
-        detailsVersion: LOAD_DETAILS_VERSION,
-        targetPriceCents: input.targetPrice ? Math.round(input.targetPrice * 100) : null,
-        publishedAt: input.publish ? now : null,
-        biddingClosesAt: input.publish ? new Date(now.getTime() + input.biddingDays * 86_400_000) : null,
-        source: input.leadId ? "landing_quote" : "dashboard",
-      })
-      .returning({ id: load.id, publicId: load.publicId, status: load.status });
-    if (!row) throw new Error("Insert failed");
-    await tx.insert(loadEvent).values({ loadId: row.id, type: input.publish ? "published" : "created", toStatus: row.status, actorId: actor.userId });
+    const row = await insertLoad(tx, actor.userId, actor.userId, parsed, { source: input.leadId ? "landing_quote" : "dashboard" });
     if (input.leadId) {
       await tx.update(lead).set({ status: "converted", userId: actor.userId }).where(and(eq(lead.id, input.leadId), eq(lead.email, actor.email)));
     }
+    return row;
+  });
+}
+
+export async function createLoadForShipper(actor: Actor, shipperId: string, raw: LoadInput) {
+  assertAdmin(actor);
+  const [shipper] = await db.select({ id: user.id, accountType: user.accountType, banned: user.banned }).from(user).where(eq(user.id, shipperId)).limit(1);
+  if (!shipper || shipper.accountType !== "shipper") throw new ActionError("Pick a shipper account.");
+  if (shipper.banned) throw new ActionError("This shipper is banned.");
+  const parsed = parseInput({ ...raw, leadId: undefined });
+  return db.transaction(async (tx) => {
+    const row = await insertLoad(tx, shipperId, actor.userId, parsed, { source: "dashboard", payload: { createdByAdmin: actor.userId } });
+    await tx.insert(auditLog).values({ actorId: actor.userId, action: "load.create", entity: "load", entityId: row.id, diff: { shipperId, publicId: row.publicId, status: row.status } });
     return row;
   });
 }
@@ -198,8 +224,8 @@ export async function getShipperLoad(actor: Actor, publicId: string) {
         carrierName: organization.name,
         fmcsaStatus: carrierProfile.fmcsaStatus,
         usdot: carrierProfile.usdotNumber,
-        rating: sql<number | null>`(select round(avg(${review.rating})::numeric, 1)::float from ${review} where ${review.carrierOrgId} = ${bid.carrierOrgId})`,
-        reviews: sql<number>`(select count(*)::int from ${review} where ${review.carrierOrgId} = ${bid.carrierOrgId})`,
+        rating: sql<number | null>`(select round(avg(${review.rating})::numeric, 1)::float from ${review} where ${review.carrierOrgId} = ${bid.carrierOrgId} and ${review.hidden} = false)`,
+        reviews: sql<number>`(select count(*)::int from ${review} where ${review.carrierOrgId} = ${bid.carrierOrgId} and ${review.hidden} = false)`,
         completedLoads: sql<number>`(select count(*)::int from ${load} l2 where l2.carrier_org_id = ${bid.carrierOrgId} and l2.status = 'completed')`,
       })
       .from(bid)
