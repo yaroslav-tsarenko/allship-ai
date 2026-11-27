@@ -106,7 +106,7 @@ async function loadCandidates(route: { originState: string; destinationState: st
     db
       .select({ orgId: review.carrierOrgId, avg: sql<number>`avg(${review.rating})::float`, n: count() })
       .from(review)
-      .where(inArray(review.carrierOrgId, ids))
+      .where(and(inArray(review.carrierOrgId, ids), eq(review.hidden, false)))
       .groupBy(review.carrierOrgId),
     db
       .select({ orgId: load.carrierOrgId, n: count() })

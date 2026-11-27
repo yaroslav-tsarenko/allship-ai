@@ -56,7 +56,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         toolbar={
           <Toolbar>
             <FilterChips label="Payment status" value={filter} options={filters.map((f) => ({ ...f, href: hrefWith("/admin/payments", current, { status: f.value === "all" ? undefined : f.value }) }))} />
-            <SearchBox action="/admin/payments" label="Search payments" placeholder="Load ID, pi_… or email" value={q} keep={{ status: current.status }} />
+            <SearchBox action="/admin/payments" label="Search payments" placeholder="Load ID, payment ID or email" value={q} keep={{ status: current.status }} />
           </Toolbar>
         }
         footer={<Pagination page={data.page} pageCount={data.pageCount} total={data.total} hrefFor={(p) => hrefWith("/admin/payments", current, { page: p > 1 ? String(p) : undefined })} />}
@@ -70,7 +70,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             <Th numeric>Fee</Th>
             <Th numeric>Refunded</Th>
             <Th>Payout</Th>
-            <Th>Stripe</Th>
+            <Th>Processor</Th>
             <Th>Created</Th>
           </tr>
         </thead>
@@ -78,7 +78,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           {data.rows.map((p) => (
             <Tr key={p.id} interactive>
               <Td className="max-w-[240px]">
-                <Link href={`/admin/loads/${p.publicId}`} className="font-mono font-medium text-on-surface outline-none after:absolute after:inset-0 after:content-['']">
+                <Link href={`/admin/payments/${p.id}`} className="font-mono font-medium text-on-surface outline-none after:absolute after:inset-0 after:content-['']">
                   {p.publicId}
                 </Link>
                 <span className="block truncate text-body-sm text-on-surface-variant">{p.shipperEmail}</span>
@@ -92,7 +92,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               <Td numeric className="font-mono text-on-surface-variant">{p.refundedCents ? formatUsd(p.refundedCents) : "—"}</Td>
               <Td>{p.payoutStatus ? <StatusChip label={humanize(p.payoutStatus)} tone={toneFor(p.payoutStatus)} /> : <Mono>—</Mono>}</Td>
               <Td className="max-w-[220px]">
-                <Mono className="block truncate">{p.stripePaymentIntentId ?? "Simulated"}</Mono>
+                <Mono className="block truncate">{p.stripePaymentIntentId ?? p.squarePaymentId ?? "Manual or simulated"}</Mono>
                 {p.stripeTransferId && <Mono className="block truncate">{p.stripeTransferId}</Mono>}
               </Td>
               <Td className="whitespace-nowrap text-on-surface-variant">{formatDateTime(p.createdAt)}</Td>

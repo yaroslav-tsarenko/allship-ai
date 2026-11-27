@@ -19,7 +19,7 @@ export const getMarketplaceStats = unstable_cache(
       const [[loads], [carriers], [ratings]] = await Promise.all([
         db.select({ n: count() }).from(load).where(eq(load.status, "completed")),
         db.select({ n: count() }).from(carrierProfile).where(and(eq(carrierProfile.fmcsaStatus, "verified"), eq(carrierProfile.hidden, false))),
-        db.select({ n: count(), average: avg(review.rating) }).from(review),
+        db.select({ n: count(), average: avg(review.rating) }).from(review).where(eq(review.hidden, false)),
       ]);
       const reviews = Number(ratings?.n ?? 0);
       return {

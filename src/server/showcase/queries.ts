@@ -79,7 +79,7 @@ export const getPlatformReviews = unstable_cache(
           .from(review)
           .innerJoin(user, eq(user.id, review.shipperId))
           .innerJoin(organization, eq(organization.id, review.carrierOrgId))
-          .where(and(isNotNull(review.body), ne(review.body, ""), gte(review.rating, 4)))
+          .where(and(eq(review.hidden, false), isNotNull(review.body), ne(review.body, ""), gte(review.rating, 4)))
           .orderBy(desc(review.createdAt))
           .limit(limit);
         return rows
@@ -107,7 +107,7 @@ export const getReviewSummary = unstable_cache(
     safe(
       "review-summary",
       async () => {
-        const [row] = await db.select({ count: count(), average: avg(review.rating) }).from(review);
+        const [row] = await db.select({ count: count(), average: avg(review.rating) }).from(review).where(eq(review.hidden, false));
         const total = Number(row?.count ?? 0);
         return { count: total, average: total ? Math.round(Number(row?.average ?? 0) * 10) / 10 : null };
       },

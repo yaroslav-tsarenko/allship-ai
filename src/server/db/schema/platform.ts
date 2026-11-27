@@ -18,6 +18,19 @@ export const auditLog = pgTable(
   (t) => [index("audit_entity_idx").on(t.entity, t.entityId), index("audit_actor_idx").on(t.actorId, t.createdAt)],
 );
 
+export const adminNote = pgTable(
+  "admin_note",
+  {
+    id: id(),
+    entity: text().notNull(),
+    entityId: text().notNull(),
+    authorId: text().references(() => user.id, { onDelete: "set null" }),
+    body: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("admin_note_entity_idx").on(t.entity, t.entityId, t.createdAt)],
+);
+
 export const legacyMap = pgTable(
   "legacy_map",
   {

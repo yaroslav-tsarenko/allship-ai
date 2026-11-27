@@ -8,6 +8,8 @@ import { formatDate, formatDateTime, formatPlace, humanize } from "@/features/ad
 import { StatusChip, toneFor } from "@/features/admin/status-chip";
 import { formatUsd } from "@/lib/money";
 import { CancelRefundButton } from "@/features/admin/trip-admin-actions";
+import { ADMIN_EDITABLE_STATUSES, adminLoadActions, deleteBlocker } from "@/features/admin/load-admin";
+import { DeleteLoadButton, EditLoadButton, LoadStatusActions, OpenDisputeButton } from "@/features/admin/load-admin-actions";
 import { disputeReasonLabels, disputeStatusLabels, type DisputeReasonValue } from "@/features/disputes/reasons";
 import { LazyLiveMap } from "@/features/tracking/lazy-live-map";
 import { MediaGallery } from "@/features/tracking/media-gallery";
@@ -50,6 +52,9 @@ export default async function LoadDetailPage({ params }: { params: Promise<{ pub
   const [tracking, disputes] = await Promise.all([getLoadTrackingAndMedia(l.id), disputesForLoad(l.id)]);
   const media = await signMedia(tracking.media);
   const paid = data.payments.find((p) => p.status === "succeeded") ?? null;
+  const actions = adminLoadActions(l.status, { paymentStatuses: data.payments.map((p) => p.status), hasPayout: data.payouts.length > 0 });
+  const disputable = ["booked", "assigned", "en_route_to_pickup", "in_transit", "delivered"].includes(l.status);
+  const notes = typeof l.details.notes === "string" ? l.details.notes : "";
   const tripStarted = ["en_route_to_pickup", "in_transit", "delivered", "completed", "disputed"].includes(l.status) || tracking.points.length > 0;
 
   return (
@@ -64,7 +69,28 @@ export default async function LoadDetailPage({ params }: { params: Promise<{ pub
             <span>{categoryLabel(l.category)}</span>
           </span>
         }
-        actions={["booked", "assigned"].includes(l.status) ? <CancelRefundButton loadId={l.id} totalCents={paid?.amountCents ?? null} carrierAmountCents={paid?.carrierAmountCents ?? null} /> : undefined}
+        actions={
+          <>
+            {ADMIN_EDITABLE_STATUSES.includes(l.status) && (
+              <EditLoadButton
+                loadId={l.id}
+                initial={{
+                  title: l.title,
+                  notes,
+                  targetPrice: l.targetPriceCents ? (l.targetPriceCents / 100).toFixed(2) : "",
+                  pickupStart: l.pickup.windowStart?.slice(0, 10) ?? "",
+                  pickupEnd: l.pickup.windowEnd?.slice(0, 10) ?? "",
+                  dropoffStart: l.dropoff.windowStart?.slice(0, 10) ?? "",
+                  dropoffEnd: l.dropoff.windowEnd?.slice(0, 10) ?? "",
+                }}
+              />
+            )}
+            <LoadStatusActions loadId={l.id} actions={actions} />
+            {disputable && <OpenDisputeButton loadId={l.id} canCarrier={Boolean(l.carrierOrgId)} shipperOnly={l.status === "delivered"} />}
+            {["booked", "assigned"].includes(l.status) && <CancelRefundButton loadId={l.id} totalCents={paid?.amountCents ?? null} carrierAmountCents={paid?.carrierAmountCents ?? null} />}
+            <DeleteLoadButton loadId={l.id} publicId={l.publicId} blocker={deleteBlocker(data.payments.length)} />
+          </>
+        }
       />
 
       <div className="grid gap-4 large:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
@@ -86,6 +112,7 @@ export default async function LoadDetailPage({ params }: { params: Promise<{ pub
                 { label: "Bidding closes", value: l.biddingClosesAt ? formatDateTime(l.biddingClosesAt) : null },
                 { label: "Created", value: formatDateTime(l.createdAt) },
                 { label: "Cancel reason", value: l.cancelledReason },
+                { label: "Notes", value: notes || null },
               ]}
             />
           </Panel>
@@ -158,7 +185,7 @@ export default async function LoadDetailPage({ params }: { params: Promise<{ pub
                 <Th numeric>Carrier</Th>
                 <Th numeric>Fee</Th>
                 <Th numeric>Refunded</Th>
-                <Th>Stripe ID</Th>
+                <Th>Payment</Th>
               </tr>
             </thead>
             <tbody>
@@ -172,7 +199,9 @@ export default async function LoadDetailPage({ params }: { params: Promise<{ pub
                   <Td numeric>{formatUsd(p.platformFeeCents)}</Td>
                   <Td numeric>{p.refundedCents ? formatUsd(p.refundedCents) : "—"}</Td>
                   <Td>
-                    <Mono>{p.stripePaymentIntentId ?? "simulated"}</Mono>
+                    <Link href={`/admin/payments/${p.id}`} className="text-primary underline-offset-2 hover:underline">
+                      <Mono>{p.stripePaymentIntentId ?? p.squarePaymentId ?? "View payment"}</Mono>
+                    </Link>
                   </Td>
                 </Tr>
               ))}
