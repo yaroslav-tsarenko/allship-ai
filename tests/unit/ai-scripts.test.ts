@@ -185,8 +185,15 @@ describe("shipper: create a move", () => {
     expect(matcher.findMatches).toHaveBeenCalledWith(expect.objectContaining({ from: "10001", to: "33101", bedrooms: 2, pickupDate: "2026-12-12", moveType: "apartment" }), false);
     expect(funnel.publishForShipper).not.toHaveBeenCalled();
     expect(r?.pending).toMatchObject({ kind: "create_move", stage: "confirm" });
-    expect(replies(r)).toEqual(["yes", "book 1", "book 2", "edit", "cancel"]);
-    expect(r?.actions.filter((a) => a.type === "card")).toHaveLength(2);
+    expect(replies(r)).toEqual(["post for bids", "edit", "cancel"]);
+    const movers = r!.actions.flatMap((a) => (a.type === "mover" ? [a.mover] : []));
+    expect(movers.map((m) => [m.rank, m.name, m.totalCents, m.reserveCents, m.bookText])).toEqual([
+      [1, "Swift Movers", 330000, 30000, "book 1"],
+      [2, "Budget Haul", 275000, 25000, "book 2"],
+    ]);
+    expect(r?.actions.some((a) => a.type === "prefill_bid" || a.type === "card")).toBe(false);
+    expect(r?.plan).toMatchObject({ items: [{ status: "pending" }, { status: "pending" }, { status: "pending" }] });
+    expect(r?.steps).toEqual(expect.arrayContaining(["Resolving 10001 → New York, NY", "Pricing 600 ft³ over 1,280 mi", "Checking 2 movers' rate cards", "Ranking by total price"]));
   });
 
   it("posts the move after yes", async () => {
@@ -202,14 +209,31 @@ describe("shipper: create a move", () => {
   it("books an instant quote only when the price still matches", async () => {
     const first = await turn(ctxFor("shipper"), "move 2 bedrooms from 10001 to 33101 on Dec 12");
     matcher.priceCandidates.mockResolvedValue([{ ...match("m2", "Budget Haul", 260000) }]);
-    const changed = await turn(ctxFor("shipper"), "book 2", first!.pending);
-    expect(changed?.text).toContain("price changed");
+    const preview = await turn(ctxFor("shipper"), "book 2", first!.pending);
+    expect(preview?.intent).toBe("create_move.book_preview");
+    expect(preview?.pending).toMatchObject({ stage: "confirm", choice: 1 });
+    expect(preview?.plan?.items.map((i) => i.status)).toEqual(["pending", "pending", "pending", "pending"]);
+    expect(matcher.priceCandidates).not.toHaveBeenCalled();
     expect(funnel.publishForShipper).not.toHaveBeenCalled();
-    matcher.priceCandidates.mockResolvedValue([{ ...match("m2", "Budget Haul", 260000) }]);
+    const changed = await turn(ctxFor("shipper"), "yes", preview!.pending);
+    expect(changed?.text).toContain("price changed");
+    expect(changed?.plan?.items[0]?.status).toBe("error");
+    expect(funnel.publishForShipper).not.toHaveBeenCalled();
     funnel.publishForShipper.mockResolvedValue("/app/loads/AS-NEW123?welcome=1&bid=bid9#bids");
-    const booked = await turn(ctxFor("shipper"), "book 2", changed!.pending);
+    const booked = await turn(ctxFor("shipper"), "yes", changed!.pending);
     expect(matcher.buildMoveLoad).toHaveBeenLastCalledWith(expect.anything(), route, expect.objectContaining({ carrierOrgId: "m2", carrierCents: 260000 }));
     expect(booked?.text).toContain("Nothing is charged");
+    expect(booked?.plan?.items.every((i) => i.status === "done")).toBe(true);
+    expect(links(booked)).toContain("/app/loads/AS-NEW123?welcome=1&bid=bid9#bids");
+  });
+
+  it("posts for bids from the preview button even after choosing a mover", async () => {
+    const first = await turn(ctxFor("shipper"), "move 2 bedrooms from 10001 to 33101 on Dec 12");
+    const preview = await turn(ctxFor("shipper"), "book 1", first!.pending);
+    const posted = await turn(ctxFor("shipper"), "post for bids", preview!.pending);
+    expect(matcher.buildMoveLoad).toHaveBeenLastCalledWith(expect.anything(), route, null);
+    expect(posted?.intent).toBe("create_move.post");
+    expect(posted?.plan?.items.map((i) => i.status)).toEqual(["done", "done", "done"]);
   });
 
   it("asks for missing slots one at a time and accepts short answers", async () => {

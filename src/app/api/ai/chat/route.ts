@@ -14,6 +14,7 @@ export const maxDuration = 60;
 const body = z.object({
   threadId: z.uuid().nullable().default(null),
   text: z.string().trim().min(1).max(MAX_INPUT_CHARS),
+  reducedMotion: z.boolean().default(false),
   page: z.object({ path: z.string().max(200).regex(/^\/[\w\-/]*$/), title: z.string().max(120).optional(), publicId: z.string().regex(/^AS-[A-Z0-9]{4,10}$/).optional() }).nullable().default(null),
 });
 
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        for await (const event of runAssistant({ actor, threadId: parsed.data.threadId, text: parsed.data.text, page: parsed.data.page })) {
+        for await (const event of runAssistant({ actor, threadId: parsed.data.threadId, text: parsed.data.text, page: parsed.data.page, fast: parsed.data.reducedMotion })) {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         }
       } catch (error) {

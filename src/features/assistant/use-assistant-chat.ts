@@ -51,6 +51,16 @@ function applyEvent(message: ChatMessage, event: StreamEvent): ChatMessage {
       };
     case "action":
       return { ...message, parts: [...message.parts, { type: "action", action: event.action }] };
+    case "step": {
+      const parts = [...message.parts];
+      const at = parts.findIndex((p) => p.type === "steps" && p.kind === event.kind);
+      const group = at >= 0 ? (parts[at] as Extract<StoredPart, { type: "steps" }>) : { type: "steps" as const, kind: event.kind, title: event.title, items: [] };
+      const items = group.items.some((i) => i.id === event.id) ? group.items.map((i) => (i.id === event.id ? { ...i, status: event.status } : i)) : [...group.items, { id: event.id, label: event.label, status: event.status }];
+      const next = { ...group, title: event.title ?? group.title, items };
+      if (at >= 0) parts[at] = next;
+      else parts.push(next);
+      return { ...message, parts };
+    }
     case "done":
       return { ...message, id: event.messageId, status: "done", offline: event.offline };
     case "error":
@@ -148,7 +158,7 @@ export function useAssistantChat({ page }: { page: () => PageContext }) {
         const res = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ threadId: threadRef.current, text, page: page() }),
+          body: JSON.stringify({ threadId: threadRef.current, text, page: page(), reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches }),
           signal: abort.signal,
         });
         if (!res.ok || !res.body) {
