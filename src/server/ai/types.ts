@@ -17,14 +17,32 @@ export type AssistantAction =
   | { type: "prefill_load"; prefill: LoadPrefill; label: string }
   | { type: "prefill_bid"; publicId: string; amount: number; message: string; label: string }
   | { type: "reply"; text: string; label: string; tone?: "primary" | "neutral" }
-  | { type: "card"; card: ResultCard };
+  | { type: "card"; card: ResultCard }
+  | { type: "mover"; mover: MoverCard };
+
+export type MoverCard = {
+  rank: number;
+  name: string;
+  verified: boolean;
+  rating: number | null;
+  reviewCount: number;
+  completedLoads: number;
+  totalCents: number;
+  reserveCents: number;
+  labels: string[];
+  bookText: string;
+};
+
+export type StepStatus = "pending" | "running" | "done" | "error";
+export type StepKind = "work" | "plan";
+export type Step = { id: string; label: string; status: StepStatus };
 
 export type ResultCard = { title: string; eyebrow?: string; subtitle?: string; lines?: string[]; href?: string; hrefLabel?: string };
 
-export type QuoteOption = { orgId: string; name: string; carrierCents: number; shipperTotalCents: number };
+export type QuoteOption = { orgId: string; name: string; carrierCents: number; shipperTotalCents: number; reserveCents?: number };
 
 export type PendingAction = { stage: "collect" | "confirm"; ask?: string; at: string } & (
-  | { kind: "create_move"; slots: MoveSlots; quotes?: QuoteOption[] }
+  | { kind: "create_move"; slots: MoveSlots; quotes?: QuoteOption[]; choice?: number }
   | { kind: "place_bid"; slots: BidSlots }
   | { kind: "assign_driver"; slots: AssignSlots & { driverId?: string } }
   | { kind: "accept_bid"; slots: { publicId: string; bidId: string } }
@@ -37,6 +55,7 @@ export type StoredPart =
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
   | { type: "action"; action: AssistantAction }
+  | { type: "steps"; kind: StepKind; title?: string; items: Step[] }
   | { type: "meta"; source: AnswerSource; intent: string; pending: PendingAction | null };
 
 export type StreamEvent =
@@ -44,6 +63,7 @@ export type StreamEvent =
   | { type: "text"; delta: string }
   | { type: "tool"; name: string; label: string }
   | { type: "action"; action: AssistantAction }
+  | { type: "step"; kind: StepKind; id: string; label: string; status: StepStatus; title?: string }
   | { type: "done"; messageId: string; offline: boolean; source?: AnswerSource }
   | { type: "error"; message: string };
 

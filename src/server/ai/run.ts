@@ -55,7 +55,7 @@ async function history(threadId: string): Promise<ResponseInputItem[]> {
   return rows.reverse().flatMap((row) => {
     const parts = row.parts as StoredPart[];
     const text = parts
-      .map((p) => (p.type === "text" ? p.text : p.type === "action" ? (p.action.type === "card" ? `[Showed card: ${p.action.card.title}]` : `[Offered button: ${p.action.label}]`) : ""))
+      .map((p) => (p.type === "text" ? p.text : p.type === "action" ? (p.action.type === "card" ? `[Showed card: ${p.action.card.title}]` : p.action.type === "mover" ? `[Showed mover #${p.action.mover.rank}: ${p.action.mover.name}]` : `[Offered button: ${p.action.label}]`) : ""))
       .filter(Boolean)
       .join("\n");
     if (!text || row.role === "system") return [];
@@ -131,7 +131,56 @@ function cannedEvents(reply: CannedReply): StreamEvent[] {
   ];
 }
 
-export async function* runAssistant(input: { actor: Actor; threadId: string | null; text: string; page: PageContext | null }): AsyncGenerator<StreamEvent> {
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const THINK_BUDGET_MS = 2600;
+
+export function stepDelays(count: number, budget = THINK_BUDGET_MS) {
+  if (count <= 0) return [];
+  const base = Math.max(250, Math.min(700, Math.floor(budget / count)));
+  return Array.from({ length: count }, (_, i) => Math.max(250, Math.min(700, base + ((i * 137) % 161) - 80)));
+}
+
+export function textChunks(text: string, size = 3) {
+  const words = text.match(/\S+\s*/g) ?? [];
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += size) out.push(words.slice(i, i + size).join(""));
+  return out;
+}
+
+async function* paced(text: string, fast: boolean): AsyncGenerator<StreamEvent> {
+  const chunks = textChunks(text);
+  const wait = fast ? 0 : Math.min(28, Math.floor(900 / Math.max(1, chunks.length)));
+  for (const delta of chunks) {
+    yield { type: "text", delta };
+    if (wait) await sleep(wait);
+  }
+}
+
+async function* scriptSteps(reply: ScriptReply, fast: boolean): AsyncGenerator<StreamEvent> {
+  const work = ["Understanding your request", ...reply.steps];
+  const executed = Boolean(reply.plan?.items.some((item) => item.status !== "pending"));
+  const delays = stepDelays(work.length, executed ? 1200 : THINK_BUDGET_MS);
+  for (const [i, label] of work.entries()) {
+    const id = `w${i}`;
+    yield { type: "step", kind: "work", id, label, status: "running" };
+    if (!fast) await sleep(delays[i]!);
+    yield { type: "step", kind: "work", id, label, status: "done" };
+  }
+  const plan = reply.plan;
+  if (!plan) return;
+  for (const [i, item] of plan.items.entries()) yield { type: "step", kind: "plan", id: `p${i}`, label: item.label, status: "pending", title: plan.title };
+  if (!executed) return;
+  for (const [i, item] of plan.items.entries()) {
+    if (item.status === "pending") break;
+    yield { type: "step", kind: "plan", id: `p${i}`, label: item.label, status: "running", title: plan.title };
+    if (!fast) await sleep(250 + ((i * 97) % 150));
+    yield { type: "step", kind: "plan", id: `p${i}`, label: item.label, status: item.status, title: plan.title };
+    if (item.status === "error") break;
+  }
+}
+
+export async function* runAssistant(input: { actor: Actor; threadId: string | null; text: string; page: PageContext | null; fast?: boolean }): AsyncGenerator<StreamEvent> {
+  const fast = Boolean(input.fast);
   const { actor, page } = input;
   const text = input.text.slice(0, MAX_INPUT_CHARS);
   const role = roleOf(actor);
@@ -167,7 +216,18 @@ export async function* runAssistant(input: { actor: Actor; threadId: string | nu
   let intent = "llm";
   let pendingAfter: PendingAction | null = null;
 
+  const stepParts: Array<Extract<StoredPart, { type: "steps" }>> = [];
   const track = (event: StreamEvent): StreamEvent => {
+    if (event.type === "step") {
+      let group = stepParts.find((g) => g.kind === event.kind);
+      if (!group) {
+        group = { type: "steps", kind: event.kind, title: event.title, items: [] };
+        stepParts.push(group);
+      }
+      const existing = group.items.find((item) => item.id === event.id);
+      if (existing) existing.status = event.status;
+      else group.items.push({ id: event.id, label: event.label, status: event.status });
+    }
     if (event.type === "text") answer += event.delta;
     else if (event.type === "tool") toolParts.push({ type: "tool", name: event.name, summary: event.label });
     else if (event.type === "action" && !actions.includes(event.action)) actions.push(event.action);
@@ -185,17 +245,28 @@ export async function* runAssistant(input: { actor: Actor; threadId: string | nu
     source = "script";
     intent = scripted.intent;
     pendingAfter = scripted.pending;
-    for (const t of scripted.tools) yield track({ type: "tool", name: t.name, label: t.label });
-    for (const event of words(scripted.text)) yield track(event);
+    for await (const event of scriptSteps(scripted, fast)) yield track(event);
+    for await (const event of paced(scripted.text, fast)) yield track(event);
     for (const action of scripted.actions) yield track({ type: "action", action });
   } else {
     let failed = false;
     if (aiConfigured()) {
       try {
+        yield track({ type: "step", kind: "work", id: "w0", label: "Understanding your request", status: "running" });
+        let thinking = true;
+        let toolCount = 0;
         for await (const event of openAiReply(ctx, prior, text, page, AbortSignal.timeout(LLM_BUDGET_MS), pending)) {
-          yield track(event);
+          if (thinking) {
+            thinking = false;
+            yield track({ type: "step", kind: "work", id: "w0", label: "Understanding your request", status: "done" });
+          }
+          if (event.type === "tool") {
+            toolCount += 1;
+            yield track({ type: "step", kind: "work", id: `t${toolCount}`, label: event.label, status: "done" });
+          } else yield track(event);
           while (pending.length) yield track(pending.shift()!);
         }
+        if (thinking) yield track({ type: "step", kind: "work", id: "w0", label: "Understanding your request", status: "done" });
       } catch (error) {
         failed = true;
         log.warn("assistant model failed, falling back", { scope: "ai", err: error, partial: answer.length > 0 });
@@ -207,6 +278,11 @@ export async function* runAssistant(input: { actor: Actor; threadId: string | nu
       const help = searchFaq(text, role).find((h) => h.score >= 4);
       const reply = help ? { topic: "faq", text: help.answer, replies: suggestionsFor(role), links: [] } : fallbackReply(role, name);
       if (help) intent = `${intent}.faq`;
+      if (!stepParts.length) {
+        yield track({ type: "step", kind: "work", id: "w0", label: "Understanding your request", status: "running" });
+        if (!fast) await sleep(450);
+      }
+      yield track({ type: "step", kind: "work", id: "w0", label: "Understanding your request", status: "done" });
       for (const event of cannedEvents(reply)) yield track(event);
     } else if (failed) {
       intent = "openai.partial";
@@ -219,6 +295,7 @@ export async function* runAssistant(input: { actor: Actor; threadId: string | nu
   if (thread) {
     try {
       const parts: StoredPart[] = [
+        ...stepParts,
         ...toolParts,
         ...(answer ? [{ type: "text" as const, text: answer }] : []),
         ...actions.map((action) => ({ type: "action" as const, action })),

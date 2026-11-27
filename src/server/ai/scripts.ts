@@ -22,6 +22,7 @@ import { loadWithRole } from "@/server/trips/access";
 import { assignDriver, listOrgDrivers, listTrips, startTrip, trackingFor } from "@/server/trips/service";
 import type { ViewerRole } from "@/server/viewer/viewer";
 import { cannedReply, pick } from "./canned";
+import { moverCardOf } from "./cards";
 import { extractRoute, parseIntent, slotUpdates, type BidPick, type Intent, type MoveSlots } from "./intents";
 import { nextStepFor } from "./tools";
 import type { AssistantAction, PageContext, PendingAction, QuoteOption, ResultCard } from "./types";
@@ -36,22 +37,41 @@ export type ScriptReply = {
   text: string;
   actions: AssistantAction[];
   tools: Array<{ name: string; label: string }>;
+  steps: string[];
+  plan: ScriptPlan | null;
   pending: PendingAction | null;
 };
+
+export type ScriptPlan = { title: string; items: Array<{ label: string; status: "pending" | "done" | "error" }> };
 
 class Reply {
   text: string[] = [];
   actions: AssistantAction[] = [];
   tools: Array<{ name: string; label: string }> = [];
+  steps: string[] = [];
+  plan: ScriptPlan | null = null;
   pending: PendingAction | null = null;
   constructor(public intent: string) {}
+  think(label: string) {
+    if (!this.steps.includes(label)) this.steps.push(label);
+    return this;
+  }
+  planned(title: string, labels: string[]) {
+    this.plan = { title, items: labels.map((label) => ({ label, status: "pending" })) };
+    return this;
+  }
+  progress(index: number, status: "done" | "error") {
+    const item = this.plan?.items[index];
+    if (item) item.status = status;
+    return this;
+  }
   say(line: string) {
     this.text.push(line);
     return this;
   }
   tool(name: string, label: string) {
     this.tools.push({ name, label });
-    return this;
+    return this.think(label);
   }
   card(card: ResultCard) {
     this.actions.push({ type: "card", card });
@@ -69,7 +89,7 @@ class Reply {
     return this.reply(yesLabel, "yes", "primary").reply("Edit", "edit").reply("Cancel", "cancel");
   }
   done(): ScriptReply {
-    return { intent: this.intent, text: this.text.join("\n\n"), actions: this.actions, tools: this.tools, pending: this.pending };
+    return { intent: this.intent, text: this.text.join("\n\n"), actions: this.actions, tools: this.tools, steps: this.steps, plan: this.plan, pending: this.pending };
   }
 }
 
@@ -214,15 +234,19 @@ function shipperGuard(ctx: ScriptContext) {
   return null;
 }
 
+const usdWhole = (cents: number) => formatUsd(cents, true);
+const postPlan = ["Create the load from your move details", "Publish it to verified movers", "Notify movers on this lane"];
+const bookPlan = (name: string) => [`Recheck ${name}'s price`, "Create the load with this quote", `Reserve ${name}'s bid on it`, "Open the load page to pay the reservation"];
+
 async function prepareMove(ctx: ScriptContext, slots: MoveSlots): Promise<ScriptReply> {
   const r = new Reply("create_move");
   const guard = shipperGuard(ctx);
   if (guard) return r.say(guard).done();
   if (askMoveSlot(r, slots, ctx.now)) return r.done();
   const full = slots as Required<Pick<MoveSlots, "from" | "to" | "bedrooms" | "date">> & MoveSlots;
-  r.tool("find_matches", "Pricing your move");
   const result = await findMatches(moveRequest(full), await userHidden(ctx.actor.userId));
   if (!result.ok) {
+    r.think(`Looking up ${result.field === "from" ? full.from : full.to}`);
     const field = result.field;
     const next = { ...slots, [field]: undefined };
     r.say(`${result.message}`);
@@ -230,25 +254,34 @@ async function prepareMove(ctx: ScriptContext, slots: MoveSlots): Promise<Script
     return r.done();
   }
   const { route, matches, volumeCuFt } = result;
-  r.say(`**${full.bedrooms}-bedroom move** from ${route.from} to ${route.to}, about ${Math.round(route.miles).toLocaleString("en-US")} miles${route.method === "estimated" ? " (estimated)" : ""}, on ${prettyDate(full.date)}. Estimated volume ${volumeCuFt.toLocaleString("en-US")} ft³.`);
-  const quotes: QuoteOption[] = matches.slice(0, 3).map((m) => ({ orgId: m.carrierOrgId, name: m.name, carrierCents: m.carrierCents, shipperTotalCents: m.shipperTotalCents }));
-  matches.slice(0, 3).forEach((m, i) =>
-    r.card({
-      eyebrow: `#${i + 1}${m.labels.length ? ` · ${m.labels.map((l) => l.replace(/_/g, " ")).join(", ")}` : ""}`,
-      title: m.name,
-      subtitle: `${formatUsd(m.shipperTotalCents)} total with the service fee`,
-      lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${plural(m.reviewCount, "review")}` : "New on AllShip", `${plural(m.completedLoads, "completed load")}`],
-    }),
-  );
+  const miles = Math.round(route.miles).toLocaleString("en-US");
+  r.think(`Resolving ${full.from} → ${route.from}`).think(`Resolving ${full.to} → ${route.to}`).think(`Pricing ${volumeCuFt.toLocaleString("en-US")} ft³ over ${miles} mi`);
+  if (matches.length) r.think(matches.length === 1 ? "Checking 1 mover's rate card" : `Checking ${matches.length} movers' rate cards`).think("Ranking by total price");
+  r.say(`**${full.bedrooms}-bedroom move** from ${route.from} to ${route.to}, about ${miles} miles${route.method === "estimated" ? " (estimated)" : ""}, on ${prettyDate(full.date)}. Estimated volume ${volumeCuFt.toLocaleString("en-US")} ft³.`);
+  const top = matches.slice(0, 3);
+  const quotes: QuoteOption[] = top.map((m) => ({ orgId: m.carrierOrgId, name: m.name, carrierCents: m.carrierCents, shipperTotalCents: m.shipperTotalCents, reserveCents: m.platformFeeCents }));
   if (quotes.length) {
-    r.say(`I found ${matches.length} mover${matches.length === 1 ? "" : "s"} with instant prices. Post the move so verified movers can bid, or book one of these quotes. Nothing is charged until you pay on the load page.`);
+    r.say(`I found ${plural(matches.length, "mover")} with instant prices. Book one to reserve it now, or post the move so more verified movers can bid. You only pay the reservation on the load page, after you confirm.`);
+    top.forEach((m, i) => r.actions.push(moverCardOf(m, i)));
   } else {
     r.say("No movers have instant prices for this route yet. Post the move and verified movers will send bids, usually within a day.");
   }
-  r.reply("Yes, post for bids", "yes", "primary");
-  quotes.forEach((q, i) => r.reply(`Book #${i + 1} · ${formatUsd(q.shipperTotalCents, true)}`, `book ${i + 1}`));
-  r.reply("Edit", "edit").reply("Cancel", "cancel");
+  r.planned("Plan if you post for bids", postPlan);
+  r.reply("Post for bids", "post for bids", quotes.length ? "neutral" : "primary").reply("Edit", "edit").reply("Cancel", "cancel");
   r.pending = { kind: "create_move", stage: "confirm", slots: full, quotes, at: stamp(ctx.now) };
+  return r.done();
+}
+
+function confirmBook(ctx: ScriptContext, pending: Extract<PendingAction, { kind: "create_move" }>, index: number): ScriptReply {
+  const r = new Reply("create_move.book_preview");
+  const chosen = pending.quotes?.[index];
+  if (!chosen) return r.say(`There's no quote #${index + 1}. Pick one of the movers above, or post the move for bids.`).reply("Post for bids", "post for bids").done();
+  const reserve = chosen.reserveCents ?? Math.max(0, chosen.shipperTotalCents - chosen.carrierCents);
+  r.think(`Getting ${chosen.name}'s quote ready`);
+  r.say(`Book **${chosen.name}** for ${formatUsd(chosen.shipperTotalCents)} total? You reserve them with ${formatUsd(reserve)} on the load page and pay the rest on delivery. I'll create the load first, and nothing is charged until you confirm payment there.`);
+  r.planned(`Plan to book ${chosen.name}`, bookPlan(chosen.name));
+  r.reply(`Yes, book for ${usdWhole(chosen.shipperTotalCents)}`, "yes", "primary").reply("Post for bids instead", "post for bids").reply("Cancel", "cancel");
+  r.pending = { ...pending, stage: "confirm", choice: index, at: stamp(ctx.now) };
   return r.done();
 }
 
@@ -258,32 +291,47 @@ async function executeMove(ctx: ScriptContext, pending: Extract<PendingAction, {
   if (guard) return r.say(guard).done();
   const slots = pending.slots as Required<Pick<MoveSlots, "from" | "to" | "bedrooms" | "date">> & MoveSlots;
   const req = moveRequest(slots);
+  const chosen = bookIndex === null ? null : pending.quotes?.[bookIndex];
+  if (bookIndex !== null && !chosen) return r.say(`There's no quote #${bookIndex + 1}. Pick one of the movers above.`).done();
+  r.think("Confirming your request");
+  if (chosen) r.planned(`Booking ${chosen.name}`, bookPlan(chosen.name));
+  else r.planned("Posting your move", postPlan);
+  let step = 0;
   try {
     const route = await resolveRoute(req.from, req.to);
-    if ("error" in route) return r.say("I couldn't find one of those places anymore. Tell me the ZIP codes again.").done();
+    if ("error" in route) {
+      r.progress(0, "error");
+      return r.say("I couldn't find one of those places anymore. Tell me the ZIP codes again.").done();
+    }
     let quote: InstantQuoteRecord | null = null;
-    if (bookIndex !== null) {
-      const chosen = pending.quotes?.[bookIndex];
-      if (!chosen) return r.say(`There's no quote #${bookIndex + 1}. Pick one of the buttons above.`).done();
+    if (chosen && bookIndex !== null) {
       r.tool("price_check", `Checking ${chosen.name}'s price`);
       const [priced] = await priceCandidates(req, route, chosen.orgId, await userHidden(ctx.actor.userId));
-      if (!priced) return r.say(`${chosen.name} can't quote this move instantly anymore. You can still post it for bids.`).reply("Post for bids", "yes", "primary").done();
+      if (!priced) {
+        r.progress(0, "error");
+        return r.say(`${chosen.name} can't quote this move instantly anymore. You can still post it for bids.`).reply("Post for bids", "post for bids", "primary").done();
+      }
       if (priced.carrierCents !== chosen.carrierCents) {
-        const quotes = (pending.quotes ?? []).map((q, i) => (i === bookIndex ? { ...q, carrierCents: priced.carrierCents, shipperTotalCents: priced.shipperTotalCents } : q));
+        r.progress(0, "error");
+        const quotes = (pending.quotes ?? []).map((q, i) => (i === bookIndex ? { ...q, carrierCents: priced.carrierCents, shipperTotalCents: priced.shipperTotalCents, reserveCents: priced.platformFeeCents } : q));
         r.say(`${chosen.name}'s price changed to ${formatUsd(priced.shipperTotalCents)} with the fee. Book at the new price?`);
-        r.reply(`Book at ${formatUsd(priced.shipperTotalCents, true)}`, `book ${bookIndex + 1}`, "primary").reply("Cancel", "cancel");
-        r.pending = { ...pending, quotes, at: stamp(ctx.now) };
+        r.reply(`Book at ${usdWhole(priced.shipperTotalCents)}`, "yes", "primary").reply("Post for bids", "post for bids").reply("Cancel", "cancel");
+        r.pending = { ...pending, quotes, choice: bookIndex, at: stamp(ctx.now) };
         return r.done();
       }
+      r.progress(step++, "done");
       quote = { carrierOrgId: priced.carrierOrgId, carrierName: priced.name, carrierCents: priced.carrierCents, lines: priced.lines, miles: route.miles, distanceMethod: route.method, volumeCuFt: buildMoveLoad(req, route, null).estimatedVolumeCuFt, quotedAt: new Date().toISOString() };
     }
-    r.tool("post_move", quote ? "Booking the quote" : "Posting your move");
+    r.tool("post_move", quote ? "Creating the load with this quote" : "Creating your load");
     const href = await publishForShipper({ id: ctx.actor.userId, email: ctx.actor.email }, buildMoveLoad(req, route, quote));
+    while (step < (r.plan?.items.length ?? 0)) r.progress(step++, "done");
     const publicId = href.match(/AS-[A-Z0-9]+/)?.[0] ?? "";
-    r.say(quote ? `Done. ${publicId} is posted with ${quote.carrierName}'s bid ready. Open it to review and pay. Nothing is charged until you confirm payment there.` : `Done. ${publicId} is posted and verified movers can bid now. I'll show the bids here when you ask, or you'll get a notification.`);
-    r.card({ eyebrow: "Load posted", title: publicId, subtitle: `${place({ city: route.origin.city, state: route.origin.state })} → ${place({ city: route.destination.city, state: route.destination.state })}`, lines: [`Move date ${prettyDate(slots.date)}`], href, hrefLabel: quote ? "Review and pay" : "Open load" });
+    const loadHref = publicId ? href : "/app/loads";
+    r.say(quote ? `Done. **${publicId}** is created with ${quote.carrierName}'s bid reserved for you. Open it to pay the reservation. Nothing is charged until you confirm payment there.` : `Done. **${publicId}** is posted and verified movers can bid now. Ask me for the bids anytime, or watch for a notification.`);
+    r.card({ eyebrow: quote ? "Load created · mover reserved" : "Load posted", title: publicId, subtitle: `${place({ city: route.origin.city, state: route.origin.state })} → ${place({ city: route.destination.city, state: route.destination.state })}`, lines: [`Move date ${prettyDate(slots.date)}`, `${slots.bedrooms}-bedroom ${slots.moveType ?? "home"}`], href: loadHref, hrefLabel: quote ? "Review and pay" : "Open load" });
     return r.done();
   } catch (err) {
+    r.progress(step, "error");
     return r.say(errorText(err)).done();
   }
 }
@@ -497,6 +545,7 @@ async function prepareAccept(ctx: ScriptContext, publicId: string | undefined, p
   }
   r.card(bidCard(chosen, ranked.indexOf(chosen) + 1));
   r.say(`Accept ${chosen.carrierName}'s bid of ${formatUsd(chosen.amountCents)} (${formatUsd(withFee(chosen.amountCents))} with the service fee)? I'll take you to the load page to pay into escrow. Nothing is charged until you confirm payment there.`);
+  r.planned("Plan", ["Check the bid is still active", "Open the load page with this bid selected", "You confirm payment there"]);
   r.confirm("Yes, go to payment");
   r.pending = { kind: "accept_bid", stage: "confirm", slots: { publicId: id, bidId: chosen.id }, at: stamp(ctx.now) };
   return r.done();
@@ -504,9 +553,12 @@ async function prepareAccept(ctx: ScriptContext, publicId: string | undefined, p
 
 async function executeAccept(ctx: ScriptContext, pending: Extract<PendingAction, { kind: "accept_bid" }>): Promise<ScriptReply> {
   const r = new Reply("accept_bid.handoff");
+  r.planned("Accepting the bid", ["Check the bid is still active", "Open the load page with this bid selected", "You confirm payment there"]);
+  r.tool("get_my_load", "Checking the bid");
   const data = await getShipperLoad(ctx.actor, pending.slots.publicId);
   const target = data?.bids.find((b) => b.id === pending.slots.bidId && b.status === "active");
-  if (!data || !target) return r.say("That bid isn't available anymore. Ask me to show the current bids.").done();
+  if (!data || !target) return r.progress(0, "error").say("That bid isn't available anymore. Ask me to show the current bids.").done();
+  r.progress(0, "done").progress(1, "done");
   r.say(`Open the load page to accept ${target.carrierName}'s bid and pay. Your card is charged only when you confirm there, and the money stays in escrow until delivery.`);
   r.link(`/app/loads/${pending.slots.publicId}?bid=${target.id}#bids`, "Review and pay");
   return r.done();
@@ -586,6 +638,7 @@ async function prepareBid(ctx: ScriptContext, slots: Extract<PendingAction, { ki
   const cents = Math.round(slots.amount * 100);
   r.card({ eyebrow: `Bid on ${l.publicId}`, title: `${formatUsd(cents)} you receive`, subtitle: `Shipper pays ${formatUsd(withFee(cents))} with the fee`, lines: [`${place(l.pickup)} → ${place(l.dropoff)}`, `Pickup ${prettyDate(slots.pickupDate)}, delivery ${prettyDate(slots.deliveryDate)}`, data.myBid?.status === "active" ? `Replaces your current bid of ${formatUsd(data.myBid.amountCents)}` : ""].filter(Boolean) });
   r.say(`Place this bid on ${l.publicId}? I'll include a short professional message the shipper sees. You can change the dates by telling me, like "pickup Dec 3, delivery Dec 6".`);
+  r.planned("Plan", ["Check the load is still open", "Place your bid with a short message", "Notify the shipper"]);
   r.confirm(data.myBid?.status === "active" ? "Yes, update bid" : "Yes, place bid");
   r.pending = { kind: "place_bid", stage: "confirm", slots, at: stamp(ctx.now) };
   return r.done();
@@ -595,16 +648,20 @@ async function executeBid(ctx: ScriptContext, pending: Extract<PendingAction, { 
   const r = new Reply("place_bid.submit");
   const { publicId, amount, pickupDate, deliveryDate } = pending.slots;
   if (!publicId || !amount || !pickupDate || !deliveryDate) return r.say("I lost some of the bid details. Start again, like \"bid $1,200 on AS-7K2P9Q\".").done();
+  r.planned(`Bidding on ${publicId}`, ["Check the load is still open", "Place your bid with a short message", "Notify the shipper"]);
   try {
+    r.tool("get_open_load", `Checking ${publicId} is still open`);
     const data = await getLoadForCarrier(ctx.actor, publicId);
-    if (!data || data.load.status !== "open") return r.say(`${publicId} isn't taking bids anymore.`).done();
+    if (!data || data.load.status !== "open") return r.progress(0, "error").say(`${publicId} isn't taking bids anymore.`).done();
+    r.progress(0, "done");
     r.tool("place_bid", "Placing your bid");
     const result = await placeBid(ctx.actor, { loadId: data.load.id, amount, estimatedPickupAt: pickupDate, estimatedDeliveryAt: deliveryDate, message: bidMessage(data.load.title, place(data.load.pickup), place(data.load.dropoff), pickupDate, deliveryDate), aiAssisted: true });
+    r.progress(1, "done").progress(2, "done");
     r.say(`${result.updated ? "Updated" : "Placed"} your bid of ${formatUsd(Math.round(amount * 100))} on ${publicId}. The shipper was notified. I'll let you know if it's accepted.`);
     r.link(`/app/board/${publicId}`, "Open load");
     return r.done();
   } catch (err) {
-    return r.say(errorText(err)).done();
+    return r.progress(1, "error").say(errorText(err)).done();
   }
 }
 
@@ -697,24 +754,31 @@ async function prepareAssign(ctx: ScriptContext, slots: Extract<PendingAction, {
   const trips = busy.get(person.userId)?.filter((p) => p !== row.publicId) ?? [];
   r.card({ eyebrow: `Assign driver · ${row.publicId}`, title: person.name, subtitle: `${place(row.pickup)} → ${place(row.dropoff)}`, lines: [`Pickup ${prettyDate(row.pickup.windowStart)}`, row.driverId ? "Replaces the current driver" : "", trips.length ? `Also on ${trips.join(", ")}` : ""].filter(Boolean) });
   r.say(`Assign ${person.name} to ${row.publicId}? They'll get the trip with addresses and the pickup window, and the shipper will be notified.`);
+  r.planned("Plan", assignPlan(person.name, row.publicId));
   r.confirm("Yes, assign");
   r.pending = { kind: "assign_driver", stage: "confirm", slots: { publicId: row.publicId, driver: person.name, driverId: person.userId }, at: stamp(ctx.now) };
   return r.done();
 }
+
+const assignPlan = (name: string, id: string) => [`Check ${id} is booked and ready`, `Assign ${name}`, "Notify the driver and the shipper"];
 
 async function executeAssign(ctx: ScriptContext, pending: Extract<PendingAction, { kind: "assign_driver" }>): Promise<ScriptReply> {
   const r = new Reply("assign_driver.submit");
   const { publicId, driverId, driver } = pending.slots;
   if (!publicId || !driverId) return r.say("I lost the assignment details. Try again, like \"assign Maria to AS-7K2P9Q\".").done();
   try {
+    r.planned(`Assigning ${driver ?? "the driver"}`, assignPlan(driver ?? "the driver", publicId));
     const { load: row } = await loadWithRole(ctx.actor, publicId, ["carrier"]);
+    r.progress(0, "done");
     r.tool("assign_driver", "Assigning the driver");
     await assignDriver(ctx.actor, row.id, driverId);
+    r.progress(1, "done").progress(2, "done");
     r.say(`${driver ?? "The driver"} is assigned to ${publicId}. They've been notified.`);
     r.link(`/app/trips/${publicId}`, "Open trip");
     return r.done();
   } catch (err) {
-    return r.say(errorText(err)).done();
+    const failed = r.plan?.items.findIndex((i) => i.status === "pending") ?? 0;
+    return r.progress(Math.max(0, failed), "error").say(errorText(err)).done();
   }
 }
 
@@ -761,6 +825,7 @@ async function tripUpdate(ctx: ScriptContext, publicId: string | undefined, step
   }
   if (!wanted.includes(trip.status)) return r.say(`${trip.publicId} is ${statusLabels[trip.status].toLowerCase()}, so it can't be started. ${nextStepFor(trip.status, true) ?? ""}`.trim()).done();
   r.say(`Start ${trip.publicId} and head to pickup in ${place(trip.pickup)}? The shipper will be notified and can follow your location while the trip page is open.`);
+  r.planned("Plan", ["Start the trip", "Notify the shipper", "Turn on live location on the trip page"]);
   r.confirm("Yes, start trip");
   r.pending = { kind: "trip_start", stage: "confirm", slots: { publicId: trip.publicId }, at: stamp(ctx.now) };
   return r.done();
@@ -768,15 +833,17 @@ async function tripUpdate(ctx: ScriptContext, publicId: string | undefined, step
 
 async function executeTripStart(ctx: ScriptContext, pending: Extract<PendingAction, { kind: "trip_start" }>): Promise<ScriptReply> {
   const r = new Reply("trip_update.start.submit");
+  r.planned(`Starting ${pending.slots.publicId}`, ["Start the trip", "Notify the shipper", "Turn on live location on the trip page"]);
   try {
     const { load: row } = await loadWithRole(ctx.actor, pending.slots.publicId, ["driver", "carrier"]);
     r.tool("start_trip", "Starting the trip");
     await startTrip(ctx.actor, row.id);
+    r.progress(0, "done").progress(1, "done").progress(2, "done");
     r.say(`${row.publicId} is started. Keep the trip page open so the shipper can follow your location. Don't use your phone while driving.`);
     r.link(`/app/trips/${row.publicId}`, "Open trip");
     return r.done();
   } catch (err) {
-    return r.say(errorText(err)).done();
+    return r.progress(0, "error").say(errorText(err)).done();
   }
 }
 
@@ -868,7 +935,7 @@ async function prepareFor(ctx: ScriptContext, pending: PendingAction): Promise<S
 async function execute(ctx: ScriptContext, pending: PendingAction): Promise<ScriptReply> {
   switch (pending.kind) {
     case "create_move":
-      return executeMove(ctx, pending, null);
+      return executeMove(ctx, pending, pending.choice ?? null);
     case "place_bid":
       return executeBid(ctx, pending);
     case "assign_driver":
@@ -906,8 +973,12 @@ export async function runScript(ctx: ScriptContext, raw: string, prior: PendingA
       r.pending = { ...pending, stage: "collect", at: stamp(ctx.now) };
       return r.done();
     }
-    const book = pending.kind === "create_move" && pending.stage === "confirm" ? raw.toLowerCase().match(/\bbook\b(?:\s+(?:quote|mover|option|#|number))?\s*#?\s*(\d)\b/) : null;
-    if (book && pending.kind === "create_move") return executeMove(ctx, pending, Number(book[1]) - 1);
+    if (pending.kind === "create_move" && pending.stage === "confirm") {
+      const lower = raw.toLowerCase().trim();
+      const book = lower.match(/\bbook\b(?:\s+(?:quote|mover|option|#|number))?\s*#?\s*(\d)\b/);
+      if (book) return confirmBook(ctx, pending, Number(book[1]) - 1);
+      if (/^(yes,?\s*)?(post|publish)( it| the move| my move)?( for bids)?( instead)?[.! ]*$/.test(lower)) return executeMove(ctx, { ...pending, choice: undefined }, null);
+    }
     if (intent && sameFlow[intent.kind] === pending.kind && "slots" in intent) {
       return prepareFor(ctx, { ...pending, slots: mergeSlots(pending.slots as Record<string, unknown>, intent.slots as Record<string, unknown>) } as PendingAction);
     }

@@ -27,6 +27,7 @@ import { ActionCard, QuickReplies } from "./action-card";
 import { loadHrefFor, pageContextFor, suggestionsFor } from "./context";
 import { Markdown } from "./markdown";
 import { SparkIcon } from "./spark-icon";
+import { PlanSteps, WorkingSteps } from "./steps";
 import { ThreadHistory, type ThreadSummary } from "./thread-history";
 import { MAX_CHARS, useAssistantChat, type ChatMessage } from "./use-assistant-chat";
 
@@ -86,6 +87,9 @@ function AssistantMessage({
   const streaming = message.status === "streaming";
   const hasTools = message.parts.some((p) => p.type === "tool");
   const toolsLive = streaming && !text;
+  const work = message.parts.find((p): p is Extract<StoredPart, { type: "steps" }> => p.type === "steps" && p.kind === "work");
+  const plan = message.parts.find((p): p is Extract<StoredPart, { type: "steps" }> => p.type === "steps" && p.kind === "plan");
+  const interactive = isLast && message.status === "done";
 
   const copy = async () => {
     try {
@@ -105,21 +109,24 @@ function AssistantMessage({
         )}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <ToolLines parts={message.parts} live={toolsLive} />
-        {streaming && !text && !hasTools && (
+        {work ? <WorkingSteps steps={work.items} live={streaming && !text} /> : <ToolLines parts={message.parts} live={toolsLive} />}
+        {streaming && !text && !hasTools && !work && (
           <p className="text-body-md text-on-surface-variant animate-pulse motion-reduce:animate-none">
             Thinking…
           </p>
         )}
+        {plan && <PlanSteps title={plan.title} steps={plan.items} />}
         {text && <Markdown text={text} idHref={(id) => loadHrefFor(role, id)} onLink={onLink} />}
         {actions.length > 0 && (
           <div className="flex flex-col gap-2">
             {actions.map((action, i) => (
-              <ActionCard key={i} action={action} onDone={onAction} />
+              <div key={i} className="animate-message-in motion-reduce:animate-none" style={{ animationDelay: message.live ? `${i * 90}ms` : undefined }}>
+                <ActionCard action={action} onDone={onAction} onReply={onReply} interactive={interactive} />
+              </div>
             ))}
           </div>
         )}
-        {replies.length > 0 && isLast && message.status === "done" && (
+        {replies.length > 0 && interactive && (
           <QuickReplies replies={replies} onReply={onReply} />
         )}
         {message.status === "error" && (

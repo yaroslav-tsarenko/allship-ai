@@ -5,13 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import {
   arrowForwardIcon,
+  starIcon,
+  verifiedIcon,
   gavelIcon,
   inventory2Icon,
   travelExploreIcon,
 } from "@/components/ui/icons.generated";
 import { categories } from "@/content/categories";
+import { cn } from "@/lib/cn";
 import { formatUsd } from "@/lib/money";
-import type { AssistantAction, ResultCard } from "@/server/ai/types";
+import type { AssistantAction, MoverCard, ResultCard } from "@/server/ai/types";
 import { announcePrefill, storeBidPrefill, storeLoadPrefill } from "./prefill";
 
 export function startTour(tourId: string) {
@@ -21,14 +24,22 @@ export function startTour(tourId: string) {
 const place = (s?: { city?: string; state?: string; postalCode?: string }) =>
   [s?.city, s?.state].filter(Boolean).join(", ") || s?.postalCode || "";
 
+const finiteCents = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : null);
+
 export function ActionCard({
   action,
   onDone,
+  onReply,
+  interactive = false,
 }: {
   action: AssistantAction;
   onDone: (kind: "navigate" | "tour") => void;
+  onReply?: (text: string) => void;
+  interactive?: boolean;
 }) {
   const router = useRouter();
+
+  if (action.type === "mover") return <MoverCardView mover={action.mover} onReply={interactive ? onReply : undefined} />;
 
   if (action.type === "navigate") {
     if (!/^\/app(\/|$)/.test(action.href)) return null;
@@ -106,6 +117,10 @@ export function ActionCard({
     );
   }
 
+  if (action.type !== "prefill_bid") return null;
+  const bidCents = finiteCents(Math.round(Number(action.amount) * 100));
+  if (bidCents === null || !action.publicId) return null;
+
   return (
     <div className="border-outline-variant bg-surface flex flex-col gap-3 rounded-md border p-4">
       <div className="flex items-start gap-3">
@@ -115,7 +130,7 @@ export function ActionCard({
         <div className="min-w-0 flex-1">
           <p className="text-label-md text-on-surface-variant">Bid draft on {action.publicId}</p>
           <p className="text-title-md text-on-surface tabular-nums">
-            {formatUsd(Math.round(action.amount * 100))}{" "}
+            {formatUsd(bidCents)}{" "}
             <span className="text-body-md text-on-surface-variant">you receive</span>
           </p>
           <p className="text-body-md text-on-surface-variant mt-1 line-clamp-3">{action.message}</p>
@@ -187,6 +202,49 @@ export function QuickReplies({
           {r.label}
         </Button>
       ))}
+    </div>
+  );
+}
+
+function MoverCardView({ mover, onReply }: { mover: MoverCard; onReply?: (text: string) => void }) {
+  const total = finiteCents(mover.totalCents);
+  const reserve = finiteCents(mover.reserveCents);
+  return (
+    <div className="border-outline-variant bg-surface flex flex-col gap-3 rounded-md border p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-label-md text-on-surface-variant">
+            #{mover.rank}
+            {mover.labels.length > 0 && ` · ${mover.labels.join(", ")}`}
+          </p>
+          <p className="text-title-sm text-on-surface break-words">{mover.name}</p>
+          <p className="text-body-sm text-on-surface-variant mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className={cn("inline-flex items-center gap-1", mover.verified ? "text-primary" : "text-on-surface-variant")}>
+              <Icon icon={verifiedIcon} size={16} />
+              {mover.verified ? "FMCSA verified" : "Verification in review"}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Icon icon={starIcon} size={16} />
+              {mover.rating !== null && mover.reviewCount > 0 ? `${mover.rating.toFixed(1)} (${mover.reviewCount} review${mover.reviewCount === 1 ? "" : "s"})` : "New on AllShip"}
+            </span>
+            <span>
+              {mover.completedLoads} completed load{mover.completedLoads === 1 ? "" : "s"}
+            </span>
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <p>
+          <span className="text-label-md text-on-surface-variant block">Reserve today</span>
+          <span className="text-title-lg text-on-surface block tabular-nums">{reserve !== null ? formatUsd(reserve) : "—"}</span>
+          <span className="text-body-sm text-on-surface-variant block">{total !== null ? `${formatUsd(total)} total, rest on delivery` : "Total shown on the load page"}</span>
+        </p>
+        {onReply && total !== null && (
+          <Button size="sm" variant={mover.rank === 1 ? "filled" : "tonal"} onClick={() => onReply(mover.bookText)} aria-label={`Book ${mover.name} for ${formatUsd(total)} total`}>
+            Book for {formatUsd(total, true)}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
