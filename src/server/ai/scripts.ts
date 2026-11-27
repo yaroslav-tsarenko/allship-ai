@@ -17,6 +17,7 @@ import { statusLabels } from "@/server/loads/transitions";
 import { publishForShipper } from "@/server/matcher/funnel";
 import { resolveRoute } from "@/server/matcher/geo";
 import { buildMoveLoad, findMatches, priceCandidates, type InstantQuoteRecord } from "@/server/matcher/service";
+import { userHidden } from "@/server/visibility";
 import { loadWithRole } from "@/server/trips/access";
 import { assignDriver, listOrgDrivers, listTrips, startTrip, trackingFor } from "@/server/trips/service";
 import type { ViewerRole } from "@/server/viewer/viewer";
@@ -220,7 +221,7 @@ async function prepareMove(ctx: ScriptContext, slots: MoveSlots): Promise<Script
   if (askMoveSlot(r, slots, ctx.now)) return r.done();
   const full = slots as Required<Pick<MoveSlots, "from" | "to" | "bedrooms" | "date">> & MoveSlots;
   r.tool("find_matches", "Pricing your move");
-  const result = await findMatches(moveRequest(full));
+  const result = await findMatches(moveRequest(full), await userHidden(ctx.actor.userId));
   if (!result.ok) {
     const field = result.field;
     const next = { ...slots, [field]: undefined };
@@ -265,7 +266,7 @@ async function executeMove(ctx: ScriptContext, pending: Extract<PendingAction, {
       const chosen = pending.quotes?.[bookIndex];
       if (!chosen) return r.say(`There's no quote #${bookIndex + 1}. Pick one of the buttons above.`).done();
       r.tool("price_check", `Checking ${chosen.name}'s price`);
-      const [priced] = await priceCandidates(req, route, chosen.orgId);
+      const [priced] = await priceCandidates(req, route, chosen.orgId, await userHidden(ctx.actor.userId));
       if (!priced) return r.say(`${chosen.name} can't quote this move instantly anymore. You can still post it for bids.`).reply("Post for bids", "yes", "primary").done();
       if (priced.carrierCents !== chosen.carrierCents) {
         const quotes = (pending.quotes ?? []).map((q, i) => (i === bookIndex ? { ...q, carrierCents: priced.carrierCents, shipperTotalCents: priced.shipperTotalCents } : q));
@@ -372,7 +373,7 @@ async function findCarriers(ctx: ScriptContext, publicId: string | undefined): P
   const to = data.load.dropoff.postalCode || place(data.load.dropoff);
   if (moveRequestStored?.bedrooms && data.load.pickup.windowStart) {
     r.tool("find_matches", "Finding movers for this route");
-    const result = await findMatches(moveRequest({ from, to, bedrooms: moveRequestStored.bedrooms, date: data.load.pickup.windowStart.slice(0, 10) < todayIso(ctx.now) ? todayIso(ctx.now) : data.load.pickup.windowStart.slice(0, 10), moveType: moveRequestStored.moveType }));
+    const result = await findMatches(moveRequest({ from, to, bedrooms: moveRequestStored.bedrooms, date: data.load.pickup.windowStart.slice(0, 10) < todayIso(ctx.now) ? todayIso(ctx.now) : data.load.pickup.windowStart.slice(0, 10), moveType: moveRequestStored.moveType }), await userHidden(ctx.actor.userId));
     if (result.ok && result.matches.length) {
       r.say(`Movers with instant prices for ${id}, best match first:`);
       result.matches.slice(0, 3).forEach((m, i) => r.card({ eyebrow: `#${i + 1}`, title: m.name, subtitle: `${formatUsd(m.shipperTotalCents)} total with the fee`, lines: [m.verified ? "FMCSA verified" : "Verification in review", m.rating ? `Rated ${m.rating} from ${plural(m.reviewCount, "review")}` : "New on AllShip", `${plural(m.completedLoads, "completed load")}`] }));

@@ -27,6 +27,7 @@ vi.mock("@/server/matcher/geo", () => geo);
 vi.mock("@/server/matcher/service", () => matcher);
 vi.mock("@/server/trips/access", () => access);
 vi.mock("@/server/trips/service", () => trips);
+vi.mock("@/server/visibility", () => ({ userHidden: async () => false }));
 
 const { runScript, rankBids, pickBid, isFresh, searchFaq, PENDING_TTL_MS } = await import("@/server/ai/scripts");
 const { ActionError } = await import("@/server/actions/safe-action");
@@ -181,7 +182,7 @@ describe("shipper: create a move", () => {
   it("previews and waits for confirmation without writing", async () => {
     const r = await turn(ctxFor("shipper"), "move 2 bedrooms from 10001 to 33101 on Dec 12");
     expect(r?.intent).toBe("create_move");
-    expect(matcher.findMatches).toHaveBeenCalledWith(expect.objectContaining({ from: "10001", to: "33101", bedrooms: 2, pickupDate: "2026-12-12", moveType: "apartment" }));
+    expect(matcher.findMatches).toHaveBeenCalledWith(expect.objectContaining({ from: "10001", to: "33101", bedrooms: 2, pickupDate: "2026-12-12", moveType: "apartment" }), false);
     expect(funnel.publishForShipper).not.toHaveBeenCalled();
     expect(r?.pending).toMatchObject({ kind: "create_move", stage: "confirm" });
     expect(replies(r)).toEqual(["yes", "book 1", "book 2", "edit", "cancel"]);
